@@ -7,6 +7,7 @@ use App\Models\Ticket;
 use App\Models\TicketReview;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class UserReviewClosureTest extends TestCase
@@ -75,6 +76,8 @@ class UserReviewClosureTest extends TestCase
 
     public function test_requester_can_accept_and_close_ticket(): void
     {
+        $this->travelTo(Carbon::parse('2026-12-11 06:10:00', 'UTC'));
+
         $ticket = Ticket::create([
             'ticket_number' => 'TICK-20261028-0050',
             'requester_id' => $this->requester->id,
@@ -104,6 +107,7 @@ class UserReviewClosureTest extends TestCase
 
         $this->assertSame(Ticket::STATUS_COMPLETED, $fresh->status);
         $this->assertNotNull($fresh->closed_at);
+        $this->assertTrue($ticket->reviews()->sole()->created_at->equalTo($fresh->closed_at));
 
         $this->assertDatabaseHas('ticket_reviews', [
             'ticket_id' => $ticket->id,

@@ -77,6 +77,7 @@ class TicketReviewController extends Controller
                 'decision' => $decision,
                 'feedback' => $feedback,
                 'rating' => $rating,
+                'created_at' => now(),
             ]);
 
             $accepted = $decision === TicketReview::DECISION_ACCEPT;
