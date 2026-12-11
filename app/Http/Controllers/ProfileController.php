@@ -26,6 +26,8 @@ class ProfileController extends Controller
      */
     public function update(ProfileUpdateRequest $request): RedirectResponse
     {
+        abort_if(config('services.sso.driver') === 'office', 403);
+
         $request->user()->fill($request->validated());
 
         if ($request->user()->isDirty('email')) {

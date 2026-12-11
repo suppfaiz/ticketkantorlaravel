@@ -225,6 +225,14 @@ Scheduler Laravel:
 * * * * * /usr/local/bin/php /home/ACCOUNT/apps/ticketkantorlaravel/artisan schedule:run --quiet >> /home/ACCOUNT/apps/ticketkantorlaravel/storage/logs/scheduler-cron.log 2>&1
 ```
 
+Jika `LOA_DRIVER=api` dan keputusan LOA dibaca dengan polling, tambahkan Cron Jobs setiap 2 menit setelah endpoint LOA diuji di staging:
+
+```cron
+*/2 * * * * /usr/local/bin/php /home/ACCOUNT/apps/ticketkantorlaravel/artisan loa:poll --limit=50 >> /home/ACCOUNT/apps/ticketkantorlaravel/storage/logs/loa-poll.log 2>&1
+```
+
+Perintah ini memeriksa transaksi LOA yang masih menunggu. Jika API belum tersedia, pertahankan `LOA_DRIVER=local` dan jangan aktifkan cron polling. Pantau kegagalan sinkronisasi pada tiket dan log; polling tidak menyetujui tiket otomatis saat API gagal.
+
 Sesuaikan lokasi binary PHP dan aplikasi. Pastikan Cron Jobs menggunakan PHP yang sama dengan website. Pantau `storage/logs`, atur rotasi untuk log cron, dan periksa `php artisan queue:failed`. Jika cPanel menyediakan Process Manager/Supervisor, jalankan `queue:work` sebagai proses permanen dan restart worker setiap kali melakukan deployment.
 
 ## 11. Realtime chat

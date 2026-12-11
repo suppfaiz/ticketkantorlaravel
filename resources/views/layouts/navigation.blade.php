@@ -15,7 +15,7 @@
                     <x-nav-link :href="route('tickets.index')" :active="request()->routeIs('tickets.*')">
                         {{ __('Daftar Tiket') }}
                     </x-nav-link>
-                    @if(Auth::user()->isRequester() || Auth::user()->isAdmin())
+                    @if(Auth::user()->isRequester() || Auth::user()->isSupervisor() || Auth::user()->isAdmin())
                         <x-nav-link :href="route('tickets.create')" :active="request()->routeIs('tickets.create')">
                             {{ __('Buat Tiket') }}
                         </x-nav-link>
@@ -75,7 +75,7 @@
             <x-responsive-nav-link :href="route('tickets.index')" :active="request()->routeIs('tickets.*')">
                 {{ __('Daftar Tiket') }}
             </x-responsive-nav-link>
-            @if(Auth::user()->isRequester() || Auth::user()->isAdmin())
+            @if(Auth::user()->isRequester() || Auth::user()->isSupervisor() || Auth::user()->isAdmin())
                 <x-responsive-nav-link :href="route('tickets.create')" :active="request()->routeIs('tickets.create')">
                     {{ __('Buat Tiket') }}
                 </x-responsive-nav-link>

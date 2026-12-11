@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ExternalLoaTransaction;
 use App\Models\Ticket;
 use App\Services\Contracts\LoaServiceInterface;
+use App\Services\DivisionLoaApprover;
 use App\Services\TicketStateMachine;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,6 +27,7 @@ class ExecutiveLoaApprovalController extends Controller
     public function kadivApprove(Request $request, Ticket $ticket): RedirectResponse
     {
         $this->authorize('kadivApprove', $ticket);
+        app(DivisionLoaApprover::class)->requireExecutiveRole(ExternalLoaTransaction::LEVEL_DIREKSI);
 
         $notes = $request->input('notes') ?? 'Disetujui oleh Kepala Divisi IT dan Operasional';
 

@@ -7,7 +7,7 @@
     $stageA = [
         'name' => 'Tahap A',
         'title' => 'Pengajuan Tiket',
-        'desc' => $ticket->requester->name,
+        'desc' => $ticket->requesterDisplayName(),
         'state' => 'completed',
     ];
 

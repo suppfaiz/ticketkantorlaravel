@@ -47,7 +47,7 @@ class TicketPolicy
                 Ticket::STATUS_WAITING_USER_REVIEW,
                 Ticket::STATUS_REVISION_WORK,
                 Ticket::STATUS_COMPLETED,
-            ], true) || $ticket->assigned_to === $user->id;
+            ], true) || $ticket->isAssignedToTechnician($user);
         }
 
         return false;
@@ -85,18 +85,30 @@ class TicketPolicy
 
     public function supervisorApprove(User $user, Ticket $ticket): bool
     {
+        if (in_array(config('services.loa.driver'), ['api', 'enterprise'], true)) {
+            return false;
+        }
+
         return ($this->canActForSupervisor($user, $ticket) || $user->isAdmin()) &&
                $ticket->status === Ticket::STATUS_WAITING_SUPERVISOR;
     }
 
     public function supervisorReject(User $user, Ticket $ticket): bool
     {
+        if (in_array(config('services.loa.driver'), ['api', 'enterprise'], true)) {
+            return false;
+        }
+
         return ($this->canActForSupervisor($user, $ticket) || $user->isAdmin()) &&
                $ticket->status === Ticket::STATUS_WAITING_SUPERVISOR;
     }
 
     public function supervisorRevise(User $user, Ticket $ticket): bool
     {
+        if (in_array(config('services.loa.driver'), ['api', 'enterprise'], true)) {
+            return false;
+        }
+
         return ($this->canActForSupervisor($user, $ticket) || $user->isAdmin()) &&
                $ticket->status === Ticket::STATUS_WAITING_SUPERVISOR;
     }
@@ -109,12 +121,20 @@ class TicketPolicy
 
     public function kadivApprove(User $user, Ticket $ticket): bool
     {
+        if (in_array(config('services.loa.driver'), ['api', 'enterprise'], true)) {
+            return false;
+        }
+
         return ($this->canActAsRole($user, User::ROLE_KADIV_IT, ApprovalDelegation::SCOPE_KADIV_IT) || $user->isAdmin()) &&
                $ticket->status === Ticket::STATUS_WAITING_LOA_KADIV_IT;
     }
 
     public function direksiApprove(User $user, Ticket $ticket): bool
     {
+        if (in_array(config('services.loa.driver'), ['api', 'enterprise'], true)) {
+            return false;
+        }
+
         return ($this->canActAsRole($user, User::ROLE_DIREKSI, ApprovalDelegation::SCOPE_DIREKSI) || $user->isAdmin()) &&
                $ticket->status === Ticket::STATUS_WAITING_LOA_DIREKSI;
     }
@@ -171,20 +191,30 @@ class TicketPolicy
 
     public function addActivityLog(User $user, Ticket $ticket): bool
     {
-        return $ticket->assigned_to === $user->id &&
+        return $ticket->isAssignedToTechnician($user) &&
                in_array($ticket->status, [
                    Ticket::STATUS_IN_PROGRESS,
                    Ticket::STATUS_REVISION_WORK,
                ], true);
     }
 
+    public function joinWork(User $user, Ticket $ticket): bool
+    {
+        return $user->is_active && $user->isItDeveloper()
+            && $ticket->assigned_to !== null && $ticket->assigned_to !== $user->id
+            && in_array($ticket->status, [Ticket::STATUS_IN_PROGRESS, Ticket::STATUS_REVISION_WORK], true);
+    }
+
+    public function manageCollaborators(User $user, Ticket $ticket): bool
+    {
+        return $ticket->assigned_to !== null
+            && in_array($ticket->status, [Ticket::STATUS_IN_PROGRESS, Ticket::STATUS_REVISION_WORK], true)
+            && ($user->isAdmin() || $user->isItHead() || ($user->isItDeveloper() && $ticket->assigned_to === $user->id));
+    }
+
     public function completeWork(User $user, Ticket $ticket): bool
     {
-        return $ticket->assigned_to === $user->id &&
-               in_array($ticket->status, [
-                   Ticket::STATUS_IN_PROGRESS,
-                   Ticket::STATUS_REVISION_WORK,
-               ], true);
+        return $this->addActivityLog($user, $ticket);
     }
 
     public function releaseToPool(User $user, Ticket $ticket): bool

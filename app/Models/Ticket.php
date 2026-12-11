@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Collection;
 
 class Ticket extends Model
 {
@@ -43,6 +46,8 @@ class Ticket extends Model
         'ticket_number',
         'requester_id',
         'supervisor_id',
+        'loa_department_id',
+        'loa_stage_code',
         'category',
         'title',
         'description',
@@ -128,6 +133,11 @@ class Ticket extends Model
         return $this->belongsTo(User::class, 'requester_id');
     }
 
+    public function requesterDisplayName(): string
+    {
+        return $this->requester?->name ?? 'Pemohon tidak tersedia';
+    }
+
     public function supervisor(): BelongsTo
     {
         return $this->belongsTo(User::class, 'supervisor_id');
@@ -136,6 +146,36 @@ class Ticket extends Model
     public function assignedTo(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_to');
+    }
+
+    public function collaborators(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'ticket_collaborators');
+    }
+
+    public function scopeAssignedToTechnician(Builder $query, int $userId): Builder
+    {
+        return $query->where(fn (Builder $tickets) => $tickets->where('assigned_to', $userId)
+            ->orWhere(fn (Builder $shared) => $shared->whereNotNull('assigned_to')
+                ->whereHas('collaborators', fn (Builder $users) => $users->whereKey($userId))));
+    }
+
+    public function scopeInActiveWork(Builder $query): Builder
+    {
+        return $query->whereIn('status', [self::STATUS_IN_PROGRESS, self::STATUS_REVISION_WORK]);
+    }
+
+    public function isAssignedToTechnician(User $user): bool
+    {
+        return $this->assigned_to === $user->id
+            || ($user->isItDeveloper() && $this->assigned_to !== null && $this->collaborators->contains($user));
+    }
+
+    public function assignedTechnicians(): Collection
+    {
+        return $this->assigned_to === null
+            ? collect()
+            : collect([$this->assignedTo])->filter()->merge($this->collaborators->filter(fn (User $user) => $user->isItDeveloper()));
     }
 
     public function attachments(): HasMany
@@ -151,6 +191,25 @@ class Ticket extends Model
     public function externalLoaTransactions(): HasMany
     {
         return $this->hasMany(ExternalLoaTransaction::class);
+    }
+
+    public function supervisorDisplayName(): string
+    {
+        if ($this->supervisor) {
+            return $this->supervisor->name;
+        }
+
+        $transaction = $this->relationLoaded('externalLoaTransactions')
+            ? $this->externalLoaTransactions
+                ->where('approval_level', ExternalLoaTransaction::LEVEL_SUPERVISOR)
+                ->sortByDesc('id')
+                ->first()
+            : $this->externalLoaTransactions()
+                ->where('approval_level', ExternalLoaTransaction::LEVEL_SUPERVISOR)
+                ->latest('id')
+                ->first();
+
+        return data_get($transaction?->response_payload, 'approver.name') ?: 'Ditentukan oleh LOA';
     }
 
     public function activityLogs(): HasMany

@@ -99,8 +99,6 @@ class MockLoaService implements LoaServiceInterface
 
         $decision = strtolower((string) ($payload['decision'] ?? 'approved'));
         $transaction->update([
-            'decision' => $decision,
-            'decided_at' => now(),
             'response_payload' => $payload,
         ]);
 

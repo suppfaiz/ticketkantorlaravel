@@ -15,8 +15,11 @@ class SupervisorApprovalTest extends TestCase
     use RefreshDatabase;
 
     protected User $requester;
+
     protected User $supervisor;
+
     protected User $otherSupervisor;
+
     protected User $otherRequester;
 
     protected function setUp(): void
@@ -116,6 +119,25 @@ class SupervisorApprovalTest extends TestCase
             'action' => 'SUPERVISOR_APPROVE',
             'to_status' => Ticket::STATUS_WAITING_IT_HEAD,
         ]);
+    }
+
+    public function test_former_supervisor_with_staff_role_cannot_approve_pending_ticket(): void
+    {
+        $ticket = Ticket::create([
+            'ticket_number' => 'TICK-20261119-0001',
+            'requester_id' => $this->requester->id,
+            'supervisor_id' => $this->supervisor->id,
+            'category' => 'Software',
+            'title' => 'Permintaan Lisensi',
+            'description' => 'Kebutuhan pekerjaan kantor.',
+            'status' => Ticket::STATUS_WAITING_SUPERVISOR,
+        ]);
+        $this->supervisor->update(['role' => User::ROLE_STAFF]);
+
+        $this->actingAs($this->supervisor)->post(route('tickets.supervisor-approve', $ticket), [
+            'notes' => 'Tidak boleh menyetujui lagi.',
+        ])->assertForbidden();
+        $this->assertSame(Ticket::STATUS_WAITING_SUPERVISOR, $ticket->fresh()->status);
     }
 
     public function test_other_supervisor_cannot_approve_ticket(): void

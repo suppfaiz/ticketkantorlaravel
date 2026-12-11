@@ -1,4 +1,5 @@
 <x-app-layout>
+    @php($approverLabel = $supervisor?->isDivisionHead() ? 'Kabag Divisi' : 'Atasan Peninjau')
     <x-slot name="header">
         <div class="flex items-center justify-between gap-2 sm:gap-4">
             <h1 class="text-base sm:text-xl font-bold text-slate-900 tracking-tight truncate">Buat Tiket Permohonan IT</h1>
@@ -33,7 +34,7 @@
                 @if($supervisor)
                     <!-- Compact Mobile Supervisor Info Bar (Hidden on Desktop lg:) -->
                     <div class="lg:hidden mb-4 pb-3 border-b border-slate-100 flex items-center justify-between text-xs">
-                        <span class="text-slate-500">Atasan Peninjau</span>
+                        <span class="text-slate-500">{{ $approverLabel }}</span>
                         <span class="font-semibold text-slate-800 truncate max-w-[200px]">{{ $supervisor->name }}</span>
                     </div>
                 @endif
@@ -107,7 +108,7 @@
                             Simpan sebagai Draf
                         </button>
                         <button type="submit" class="w-full sm:w-auto btn-primary text-xs">
-                            Ajukan ke Atasan Langsung &rarr;
+                            Ajukan Tiket &rarr;
                         </button>
                     </div>
                 </form>
@@ -118,7 +119,7 @@
         <div class="hidden lg:block lg:col-span-4 space-y-5">
             <!-- Card: Atasan Peninjau -->
             <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
-                <h3 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3 pb-2 border-b border-slate-100">Atasan Peninjau</h3>
+                <h3 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3 pb-2 border-b border-slate-100">{{ $approverLabel }}</h3>
                 @if($supervisor)
                     <div class="flex items-center gap-3">
                         <div class="w-9 h-9 rounded-full bg-blue-50 text-[#1E40AF] border border-blue-200/70 flex items-center justify-center text-xs font-bold shrink-0">
@@ -131,7 +132,7 @@
                     </div>
                 @else
                     <div class="text-xs text-slate-500">
-                        Atasan langsung ditetapkan otomatis oleh sistem.
+                        {{ $approverMessage ?? (in_array(config('services.loa.driver'), ['api', 'enterprise'], true) ? 'Atasan peninjau ditentukan oleh aplikasi LOA setelah tiket diajukan.' : 'Pengajuan langsung ditinjau Kabag IT.') }}
                     </div>
                 @endif
             </div>

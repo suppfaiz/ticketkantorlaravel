@@ -1,7 +1,8 @@
 @props([
     'ticket',
     'number' => null,
-    'showSelfAssign' => false,
+    'embedded' => false,
+    'showTechnician' => false,
 ])
 
 @php
@@ -25,7 +26,11 @@
     $cleanStatus = $statusMap[strtolower($rawStatus)] ?? $rawStatus;
 @endphp
 
-<div class="bg-white rounded-2xl border border-slate-200/80 px-4 py-3.5 shadow-2xs active:bg-slate-50 transition-colors">
+<div @class([
+    'bg-white transition-colors active:bg-slate-50',
+    'px-3.5 py-3 sm:px-4' => $embedded,
+    'rounded-2xl border border-slate-200/80 px-4 py-3.5 shadow-2xs' => ! $embedded,
+])>
     <a href="{{ route('tickets.show', $ticket) }}" class="flex items-center gap-3.5">
         <!-- Simple Neutral Icon Box -->
         <div class="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
@@ -76,17 +81,9 @@
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
                 </svg>
             </div>
+            @if ($showTechnician)
+                <p class="mt-1 truncate text-xs text-slate-500">{{ $ticket->assignedTo?->name ?? 'Teknisi belum tercatat' }}</p>
+            @endif
         </div>
     </a>
-
-    @if($showSelfAssign)
-        <div class="mt-2.5 pt-2.5 border-t border-slate-100">
-            <form action="{{ route('tickets.self-assign', $ticket) }}" method="POST">
-                @csrf
-                <button type="submit" class="w-full py-1.5 px-3 rounded-xl bg-[#1E40AF] text-white text-xs font-semibold cursor-pointer">
-                    Ambil Tiket
-                </button>
-            </form>
-        </div>
-    @endif
 </div>

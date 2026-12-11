@@ -1,8 +1,10 @@
 # Rancangan Integrasi SSO dan LOA
 
+> Untuk kontrak kerja terbaru dengan tim aplikasi kantor, gunakan [Handoff API Login dan LOA](HANDOFF_API_LOGIN_LOA.md). Dokumen ini menjelaskan adapter yang ada saat ini dan masih mengandung asumsi lama tentang atasan lokal dan respons SSO.
+
 Deployment pertama ditargetkan memakai akun dan approval lokal. Dokumen ini adalah rancangan kontrak dari sisi Helpdesk, bukan dokumentasi final API aplikasi lain. Setelah tim pemilik API menyerahkan spesifikasi dan sandbox, cocokkan endpoint, header, payload, respons, dan keamanan dengan adapter sebelum mengubah driver.
 
-Untuk diserahkan kepada tim pembuat API eksternal, gunakan [Kontrak API Eksternal](KONTRAK_API_EKSTERNAL.md).
+Untuk diserahkan kepada tim pembuat API eksternal, gunakan [Handoff API Login dan LOA](HANDOFF_API_LOGIN_LOA.md).
 
 ## 1. Target arsitektur driver
 
@@ -70,8 +72,12 @@ Helpdesk saat ini mengirim email dari formulir login sebagai `username` ke API e
 
 ### Permintaan login
 
+Isi `SSO_LOGIN_URL` dengan URL endpoint lengkap saat tersedia. Jika kosong, adapter memakai `{SSO_API_URL}/auth/login`. Body JSON yang dikirim selalu berisi `username` dan `password`; formulir Helpdesk saat ini masih meminta email sebagai nilai `username`. Driver tetap `local` sampai format respons API, pengenal pegawai, dan mekanisme verifikasi disepakati serta diuji.
+
+Untuk mencoba endpoint API yang sudah ada tanpa mengubah login Helpdesk, isi `SSO_LOGIN_URL` pada `.env`, jalankan `php artisan optimize:clear`, lalu `php artisan sso:probe-login`. Perintah meminta username dan password secara interaktif, mengirim POST JSON, serta hanya menampilkan HTTP status dan ada/tidaknya `datas.id_user`, `datas.role`, dan `token`. Perintah tidak mencetak token, membuat sesi login, ataupun menyimpan pengguna. Biarkan `SSO_DRIVER=local` selama uji koneksi ini.
+
 ```http
-POST {SSO_API_URL}/auth/login
+POST {SSO_LOGIN_URL}
 Content-Type: application/json
 X-Client-Id: helpdesk
 ```
@@ -186,14 +192,18 @@ Payload webhook saat ini harus memuat `idempotency_key`, `decision`, dan opsiona
 |---|---|---|
 | Password | Helpdesk lokal | Tidak disimpan; divalidasi SSO |
 | Nama dan email | Helpdesk lokal | SSO/API |
-| Department | Helpdesk lokal | Disepakati dengan pemilik API |
-| Role Helpdesk | Helpdesk lokal | Tetap lokal kecuali mapping resmi tersedia |
+| Divisi | Helpdesk lokal | `divisi_id` dan `divisi_name` dari User Info saat login; kedua nilai `null` mengosongkan divisi lokal |
+| Role Helpdesk | Helpdesk lokal | `Role` dari User Info dipetakan ke role Helpdesk. `staff` → staff, `spv` → supervisor, `kabag` → kabag_divisi, `kabag_it` → it_head, `kadiv_it` → kadiv_it, `direksi` → direksi, dan `admin` → admin. Role `kabag` pada divisi yang cocok dengan `SSO_KABAG_IT_DIVISION_ID` (bawaan `13`) menjadi `it_head` dan meninjau tiket dari semua divisi. Staf pada ID divisi di `SSO_IT_TECHNICIAN_DIVISION_IDS` (bawaan `13`) menjadi Teknisi IT. Untuk divisi di luar daftar teknisi, `SSO_IT_DIVISION_IDS` dapat menetapkan role Admin dan kosong secara bawaan. Role API yang tidak dikenal menjadi `office_unmapped` tanpa izin membuat tiket. |
 | Supervisor | Helpdesk lokal | API struktur organisasi bila tersedia |
 | Status tiket | Helpdesk | Helpdesk |
 | Keputusan LOA | Helpdesk lokal | Aplikasi LOA/API |
 | Audit trail | Helpdesk | Helpdesk |
 
-Role Helpdesk tidak sebaiknya langsung dipercaya dari string bebas pada API. Gunakan mapping yang disepakati dan default paling terbatas.
+Divisi API disimpan dengan `office_division_id` yang stabil pada tabel `departments`. Nama divisi dapat berubah tanpa mengganti identitasnya. Profil disinkronkan saat login Office SSO atau melalui [API sinkronisasi pengguna kantor](API_SINKRONISASI_PENGGUNA.md). Atasan langsung (`users.supervisor_id`) dan tahap LOA dikelola di Ticketing.
+
+Pada LOA lokal, pengaturan per divisi digunakan untuk SPV dan Kabag Divisi. Tahap Kabag IT, Kadiv IT & Operasional, dan Direksi memakai role aktif yang sama untuk semua divisi. Kabag IT meninjau semua tiket. Kadiv IT & Operasional dan Direksi meninjau tiket yang diklasifikasikan Major.
+
+Jika User Info mengirim role `kadiv`, isi `SSO_KADIV_IT_DIVISION_ID` di `.env` Helpdesk dengan ID resmi divisi IT dan Operasional dari `divisi_id`. Helpdesk memberi role `kadiv_it` saat ID tersebut cocok. Jika seluruh akun `kadiv` dengan divisi kosong berwenang meninjau tiket Major, aktifkan `SSO_KADIV_IT_ALLOW_NULL_DIVISION=true`. Aturan ini berlaku saat `divisi_id` dan `divisi_name` keduanya `null`. Akun `kadiv` di luar kedua aturan ini mendapat role `kadiv_divisi`. Perubahan diterapkan saat akun login ulang.
 
 ## 8. Strategi perpindahan
 

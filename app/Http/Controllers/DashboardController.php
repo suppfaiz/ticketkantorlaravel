@@ -32,11 +32,11 @@ class DashboardController extends Controller
                     ],
                 )
                 ->latest()
-                ->limit(1)
+                ->limit(3)
                 ->get();
         }
 
-        if ($user->isSupervisor()) {
+        if ($user->isSupervisor() || $user->isDivisionHead()) {
             $counts = [
                 'pending_approval' => Ticket::where('supervisor_id', $user->id)
                     ->where('status', Ticket::STATUS_WAITING_SUPERVISOR)->count(),
@@ -115,6 +115,12 @@ class DashboardController extends Controller
                     'assignedTickets as completed_count' => function ($q) {
                         $q->whereIn('status', [Ticket::STATUS_WAITING_USER_REVIEW, Ticket::STATUS_COMPLETED]);
                     },
+                    'collaboratingTickets as active_collaboration_count' => function ($q) {
+                        $q->whereIn('status', [Ticket::STATUS_IN_PROGRESS, Ticket::STATUS_REVISION_WORK]);
+                    },
+                    'collaboratingTickets as completed_collaboration_count' => function ($q) {
+                        $q->whereIn('status', [Ticket::STATUS_WAITING_USER_REVIEW, Ticket::STATUS_COMPLETED]);
+                    },
                 ])
                 ->orderBy('name')
                 ->get();
@@ -131,21 +137,27 @@ class DashboardController extends Controller
         }
 
         if ($user->isItDeveloper()) {
+            $assignedTickets = Ticket::assignedToTechnician($user->id);
             $counts = [
                 'ready_pool' => Ticket::where('status', Ticket::STATUS_READY_FOR_WORK)
                     ->whereNull('assigned_to')->count(),
-                'my_in_progress' => Ticket::where('assigned_to', $user->id)
+                'my_in_progress' => (clone $assignedTickets)
                     ->where('status', Ticket::STATUS_IN_PROGRESS)->count(),
-                'my_revisions' => Ticket::where('assigned_to', $user->id)
+                'my_revisions' => (clone $assignedTickets)
                     ->where('status', Ticket::STATUS_REVISION_WORK)->count(),
-                'my_completed' => Ticket::where('assigned_to', $user->id)
+                'my_completed' => (clone $assignedTickets)
                     ->whereIn('status', [Ticket::STATUS_WAITING_USER_REVIEW, Ticket::STATUS_COMPLETED])->count(),
             ];
 
-            $myActiveTickets = Ticket::where('assigned_to', $user->id)
-                ->whereIn('status', [Ticket::STATUS_IN_PROGRESS, Ticket::STATUS_REVISION_WORK])
+            $myActiveTickets = $assignedTickets->inActiveWork()
                 ->with(['requester.departmentRecord'])
                 ->latest()
+                ->get();
+
+            $teamActiveTickets = Ticket::inActiveWork()
+                ->with(['assignedTo', 'collaborators'])
+                ->latest('updated_at')
+                ->orderByDesc('id')
                 ->get();
 
             $availablePool = Ticket::where('status', Ticket::STATUS_READY_FOR_WORK)
@@ -154,7 +166,7 @@ class DashboardController extends Controller
                 ->latest()
                 ->paginate(10);
 
-            return view('dashboard.it_developer', compact('counts', 'myActiveTickets', 'availablePool'));
+            return view('dashboard.it_developer', compact('counts', 'myActiveTickets', 'teamActiveTickets', 'availablePool'));
         }
 
         if ($user->isKadivIt()) {
@@ -223,7 +235,7 @@ class DashboardController extends Controller
     {
         $delegations = app(ApprovalDelegationService::class);
         $supervisorIds = $delegations->delegatedUserIds($user, ApprovalDelegation::SCOPE_SUPERVISOR);
-        if ($user->isSupervisor()) {
+        if ($user->isSupervisor() || $user->isDivisionHead()) {
             $supervisorIds->push($user->id);
         }
 

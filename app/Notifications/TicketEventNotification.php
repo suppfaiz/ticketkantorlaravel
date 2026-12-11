@@ -35,8 +35,8 @@ class TicketEventNotification extends Notification
             'ticket_title' => $this->ticket->title,
             'status' => $this->ticket->status,
             'actor_id' => $this->actor?->id,
-            'actor_name' => $this->actor?->name ?? 'Sistem NALA',
-            'url' => route('tickets.show', $this->ticket),
+            'actor_name' => $this->actor?->name ?? 'Sistem '.config('app.name'),
+            'url' => route('tickets.show', $this->ticket, absolute: false),
         ];
     }
 }

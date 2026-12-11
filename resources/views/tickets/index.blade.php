@@ -3,6 +3,7 @@
     $developerQueueTitles = [
         'unassigned' => 'Tiket Belum Di-assign',
         'active' => 'Tiket Sedang Saya Kerjakan',
+        'team' => 'Pengerjaan Tim IT',
         'completed' => 'Tiket Selesai Dikerjakan',
     ];
 @endphp
@@ -37,7 +38,10 @@
 
     <!-- Compact Search & Filter Bar (Desktop) + Native Pill Search & Filter Chips (Mobile) -->
     @php
-        $statusOptions = [
+        $statusOptions = $developerQueue === 'team' ? [
+            \App\Models\Ticket::STATUS_IN_PROGRESS => 'Dalam Pengerjaan',
+            \App\Models\Ticket::STATUS_REVISION_WORK => 'Revisi Pekerjaan',
+        ] : [
             'pending_approval' => 'Menunggu Persetujuan',
             'need_revision'    => 'Perlu Revisi',
             'in_progress'      => 'Sedang Dikerjakan',
@@ -215,7 +219,7 @@
             <!-- Mobile Native Separated Cards View (Handphone Only, Hidden on sm: Desktop) -->
             <div class="lg:hidden space-y-2.5">
                 @foreach($tickets as $ticket)
-                    <x-mobile-ticket-card :ticket="$ticket" :showSelfAssign="$developerQueue === 'unassigned'" />
+                    <x-mobile-ticket-card :ticket="$ticket" :show-technician="$developerQueue === 'team'" />
                 @endforeach
             </div>
 
@@ -252,8 +256,8 @@
                                     <div class="text-xs text-slate-500 mt-0.5">{{ $ticket->category }}</div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
-                                    <div class="font-medium text-slate-900">{{ $ticket->requester->name }}</div>
-                                    <div class="text-xs text-slate-500">{{ $ticket->requester->departmentRecord?->name ?? $ticket->requester->department ?? 'Tanpa Departemen' }}</div>
+                                    <div class="font-medium text-slate-900">{{ $ticket->requesterDisplayName() }}</div>
+                                    <div class="text-xs text-slate-500">{{ $ticket->requester?->departmentRecord?->name ?? $ticket->requester?->department ?? 'Tanpa Departemen' }}</div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm">
                                     <x-ticket-priority-badge :priority="$ticket->priority" />
@@ -270,6 +274,9 @@
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm">
                                     <x-ticket-status-badge :status="$ticket->status" />
+                                    @if($developerQueue === 'team')
+                                        <div class="mt-1 text-xs text-slate-500">{{ $ticket->assignedTo?->name ?? 'Teknisi belum tercatat' }}</div>
+                                    @endif
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-xs text-slate-500 tabular-nums">
                                     <div>{{ $ticket->created_at->format('d/m/Y H:i') }}</div>
@@ -283,16 +290,8 @@
                                     @endif
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-right text-xs font-medium space-x-2">
-                                    @if($developerQueue === 'unassigned')
-                                        @can('selfAssign', $ticket)
-                                            <form action="{{ route('tickets.self-assign', $ticket) }}" method="POST" class="inline">
-                                                @csrf
-                                                <button type="submit" class="font-semibold text-emerald-700 hover:text-emerald-900">Ambil Tiket</button>
-                                            </form>
-                                        @endcan
-                                    @endif
                                     <a href="{{ route('tickets.show', $ticket) }}" class="text-blue-600 hover:text-blue-800 font-semibold hover:underline">
-                                        Lihat
+                                        Lihat detail
                                     </a>
                                     @can('update', $ticket)
                                         <a href="{{ route('tickets.edit', $ticket) }}" class="text-slate-600 hover:text-slate-900 font-semibold hover:underline">

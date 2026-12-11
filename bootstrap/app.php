@@ -34,6 +34,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
+        $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->routeIs('api.office.users.sync') || $request->expectsJson());
         $exceptions->respond(fn (Response $response) => SecurityHeaders::apply($response));
         $exceptions->render(function (TokenMismatchException $e, Request $request) {
             if ($request->expectsJson() || $request->ajax()) {

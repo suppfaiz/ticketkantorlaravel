@@ -90,6 +90,41 @@
         />
     </div>
 
+    <section data-ajax-poll="dashboard-team-work" aria-labelledby="dashboard-team-work-title"
+        class="mb-5 overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <header class="flex items-center justify-between gap-3 px-4 py-3 sm:px-6">
+            <h2 id="dashboard-team-work-title" class="text-sm font-semibold text-slate-800 sm:text-base">Pengerjaan Tim IT</h2>
+            <span class="shrink-0 text-xs tabular-nums text-slate-600">{{ $teamActiveTickets->count() }} tiket aktif</span>
+        </header>
+
+        @if($teamActiveTickets->isEmpty())
+            <p class="border-t border-slate-100 px-4 py-4 text-sm text-slate-600 sm:px-6">Belum ada tiket yang sedang dikerjakan.</p>
+        @else
+            <ul class="divide-y divide-slate-100 border-t border-slate-100">
+                @foreach($teamActiveTickets as $ticket)
+                    <li>
+                        <a href="{{ route('tickets.show', $ticket) }}"
+                            class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 hover:bg-blue-50/40 focus-visible:bg-blue-50/40 sm:px-6 md:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1fr)_auto]">
+                            <span class="col-start-1 row-start-1 min-w-0">
+                                <span class="block break-words text-sm font-semibold text-slate-900">{{ $ticket->title }}</span>
+                                <span class="mt-0.5 block text-xs tabular-nums text-slate-500">{{ $ticket->ticket_number }}</span>
+                            </span>
+                            <span class="col-span-2 col-start-1 row-start-2 break-words text-xs text-slate-600 md:col-span-1 md:col-start-2 md:row-start-1">
+                                {{ $ticket->assignedTechnicians()->pluck('name')->join(', ') ?: 'Teknisi belum tercatat' }}
+                            </span>
+                            <span class="col-start-1 row-start-3 md:col-start-3 md:row-start-1">
+                                <x-ticket-status-badge :status="$ticket->status" />
+                            </span>
+                            <svg class="col-start-2 row-start-1 size-4 shrink-0 text-[#1E40AF] md:col-start-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m9 5 7 7-7 7" />
+                            </svg>
+                        </a>
+                    </li>
+                @endforeach
+            </ul>
+        @endif
+    </section>
+
     <!-- Available Ready Pool (Self-Assignment) -->
     <div data-ajax-poll="dashboard-list-pool" class="lg:bg-white lg:rounded-2xl lg:border lg:border-slate-100 lg:shadow-sm lg:overflow-hidden mb-6">
         <div class="px-1 sm:px-6 pb-3 sm:py-4 sm:border-b sm:border-slate-100 flex items-center justify-between sm:bg-white">
@@ -107,7 +142,7 @@
             <!-- Mobile Native Separated Cards View (Handphone Only, Hidden on sm: Desktop) -->
             <div class="lg:hidden space-y-2.5">
                 @foreach($availablePool as $ticket)
-                    <x-mobile-ticket-card :ticket="$ticket" :showSelfAssign="true" />
+                    <x-mobile-ticket-card :ticket="$ticket" />
                 @endforeach
             </div>
 
@@ -141,19 +176,19 @@
                                     </div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-xs text-slate-600">
-                                    <div class="font-semibold text-slate-800">{{ $ticket->requester->name }}</div>
-                                    <div class="text-xs text-slate-400">{{ $ticket->requester->departmentRecord?->name ?? $ticket->requester->department ?? 'Tanpa Departemen' }}</div>
+                                    <div class="font-semibold text-slate-800">{{ $ticket->requesterDisplayName() }}</div>
+                                    <div class="text-xs text-slate-400">{{ $ticket->requester?->departmentRecord?->name ?? $ticket->requester?->department ?? 'Tanpa Departemen' }}</div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap">
                                     <x-ticket-priority-badge :priority="$ticket->priority" />
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-right text-xs">
-                                    <form action="{{ route('tickets.self-assign', $ticket) }}" method="POST" class="inline">
-                                        @csrf
-                                        <button type="submit" class="inline-flex items-center gap-1 font-semibold text-white bg-[#2DCE89] hover:bg-[#25b577] px-3 py-1.5 rounded-lg shadow-xs transition-colors">
-                                            <span>Ambil Tiket</span>
-                                        </button>
-                                    </form>
+                                    <a href="{{ route('tickets.show', $ticket) }}" class="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-3 py-1.5 font-semibold text-[#1E40AF] transition-colors hover:bg-blue-100">
+                                        Lihat detail
+                                        <svg class="size-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m9 5 7 7-7 7" />
+                                        </svg>
+                                    </a>
                                 </td>
                             </tr>
                         @endforeach

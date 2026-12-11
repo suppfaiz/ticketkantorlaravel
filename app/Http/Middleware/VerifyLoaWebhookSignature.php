@@ -14,11 +14,17 @@ class VerifyLoaWebhookSignature
     public function handle(Request $request, Closure $next): Response
     {
         $signature = $request->header('X-Signature-SHA256') ?? $request->header('X-Signature');
-        $secret = config('services.loa.webhook_secret', 'loa-webhook-secret-key');
+        $secret = (string) config('services.loa.webhook_secret');
 
         // Allow test pass if testing or mock driver without strict secret
         if (config('services.loa.driver') === 'mock' && ($signature === 'mock-signature' || empty($signature))) {
             return $next($request);
+        }
+
+        if ($secret === '') {
+            return response()->json([
+                'error' => 'Webhook LOA tidak diaktifkan.',
+            ], 503);
         }
 
         if (! $signature) {

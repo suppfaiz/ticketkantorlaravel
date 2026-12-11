@@ -18,7 +18,7 @@ class TicketNotificationService
 
     public function statusChanged(Ticket $ticket, string $status, ?User $actor = null, ?string $remarks = null): void
     {
-        $ticket->loadMissing(['requester', 'supervisor', 'assignedTo']);
+        $ticket->loadMissing(['requester', 'supervisor', 'assignedTo', 'collaborators']);
         $recipients = $this->recipientsForStatus($ticket, $status);
 
         foreach ($recipients->unique('id') as $recipient) {
@@ -91,15 +91,15 @@ class TicketNotificationService
         }
 
         if ($status === Ticket::STATUS_IN_PROGRESS) {
-            return collect([$ticket->assignedTo, $ticket->requester])->filter();
+            return $ticket->assignedTechnicians()->push($ticket->requester)->filter();
         }
 
         if ($status === Ticket::STATUS_REVISION_WORK && $ticket->assignedTo) {
-            return collect([$ticket->assignedTo]);
+            return $ticket->assignedTechnicians();
         }
 
         if ($status === Ticket::STATUS_COMPLETED) {
-            return collect([$ticket->assignedTo])->filter()->merge($this->roleApprovers(User::ROLE_IT_HEAD, ApprovalDelegation::SCOPE_IT_HEAD));
+            return $ticket->assignedTechnicians()->merge($this->roleApprovers(User::ROLE_IT_HEAD, ApprovalDelegation::SCOPE_IT_HEAD));
         }
 
         return collect([$ticket->requester])->filter();
@@ -143,8 +143,8 @@ class TicketNotificationService
             Ticket::STATUS_WAITING_MAJOR_MEETING => 'Atur jadwal rapat major.',
             Ticket::STATUS_WAITING_MINUTES, Ticket::STATUS_WAITING_USER_MINUTES, Ticket::STATUS_REVISION_MINUTES => 'Lengkapi notulensi pada halaman tiket.',
             Ticket::STATUS_WAITING_MINUTES_APPROVAL => 'Periksa notulensi dan berikan keputusan.',
-            Ticket::STATUS_READY_FOR_WORK => 'Ambil tiket dari pool jika Anda siap menanganinya.',
-            Ticket::STATUS_IN_PROGRESS => $ticket->assigned_to === $recipient->id
+            Ticket::STATUS_READY_FOR_WORK => 'Periksa detail tiket sebelum mengambilnya.',
+            Ticket::STATUS_IN_PROGRESS => $ticket->isAssignedToTechnician($recipient)
                 ? 'Lanjutkan pengerjaan dan catat progresnya.'
                 : 'Pantau progres pengerjaan pada halaman tiket.',
             Ticket::STATUS_REVISION_WORK => 'Periksa masukan pemohon dan kerjakan revisinya.',

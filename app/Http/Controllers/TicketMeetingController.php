@@ -6,12 +6,25 @@ use App\Http\Requests\ScheduleMeetingRequest;
 use App\Http\Requests\SubmitMeetingMinutesRequest;
 use App\Models\MeetingMinutes;
 use App\Models\Ticket;
+use App\Models\User;
+use App\Notifications\MeetingInvitationNotification;
 use App\Services\TicketStateMachine;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
 
 class TicketMeetingController extends Controller
 {
+    public function showInvitation(MeetingMinutes $meeting): View
+    {
+        $this->authorize('viewInvitation', $meeting);
+        $meeting->loadMissing(['ticket', 'organizer', 'participants']);
+
+        return view('meeting-minutes.invitation', compact('meeting'));
+    }
+
     /**
      * Tahap C.3: Penjadwalan & Pelaksanaan Rapat Koordinasi oleh Kabag IT.
      */
@@ -20,28 +33,58 @@ class TicketMeetingController extends Controller
         Ticket $ticket,
         TicketStateMachine $stateMachine
     ): RedirectResponse {
-        $meeting = MeetingMinutes::updateOrCreate(
-            ['ticket_id' => $ticket->id],
-            [
-                'author_id' => $ticket->requester_id,
-                'meeting_date' => $request->input('meeting_date'),
-                'attendees' => $request->input('attendees_summary'),
-                'attendees_summary' => $request->input('attendees_summary'),
-                'scope_summary' => $request->input('notes'),
-                'status' => 'Menunggu Notulensi',
-            ]
-        );
+        $data = $request->validated();
+        $actor = $request->user();
 
-        $stateMachine->transition(
-            ticket: $ticket,
-            toStatus: Ticket::STATUS_WAITING_USER_MINUTES,
-            actor: $request->user(),
-            action: 'IT_HEAD_RECORD_MEETING',
-            remarks: 'Rapat koordinasi teknis dicatat oleh Kepala Bagian IT.'
-        );
+        DB::transaction(function () use ($ticket, $data, $actor, $stateMachine) {
+            $current = Ticket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
+            $this->authorize('scheduleMeeting', $current);
+
+            $participantIds = $data['participant_ids'] ?? [];
+            $participants = User::whereKey($participantIds)->where('is_active', true)
+                ->orderBy('id')->lockForUpdate()->get();
+            if ($participants->count() !== count($participantIds)) {
+                throw ValidationException::withMessages([
+                    'participant_ids' => 'Ada peserta yang sudah tidak aktif. Perbarui pilihan peserta.',
+                ])->errorBag('scheduleMeeting');
+            }
+            $attendees = $participants->isEmpty()
+                ? ($data['attendees_summary'] ?? null)
+                : $participants->pluck('name')->sort()->implode(', ');
+
+            $meeting = MeetingMinutes::updateOrCreate(
+                ['ticket_id' => $current->id],
+                [
+                    'author_id' => $current->requester_id,
+                    'scheduled_by_id' => $actor->id,
+                    'meeting_date' => $data['meeting_date'],
+                    'meeting_location' => $data['meeting_location'] ?? null,
+                    'meeting_agenda' => $data['notes'] ?? null,
+                    'attendees' => $attendees,
+                    'attendees_summary' => $attendees,
+                    'scope_summary' => $data['notes'] ?? null,
+                    'status' => 'Menunggu Notulensi',
+                ],
+            );
+            $meeting->participants()->sync($participants->modelKeys());
+            $meeting->setRelation('ticket', $current);
+            foreach ($participants as $participant) {
+                $participant->notify(new MeetingInvitationNotification($meeting));
+            }
+
+            $stateMachine->transition(
+                ticket: $current,
+                toStatus: Ticket::STATUS_WAITING_USER_MINUTES,
+                actor: $actor,
+                action: 'IT_HEAD_RECORD_MEETING',
+                remarks: 'Rapat koordinasi teknis dicatat oleh Kepala Bagian IT.',
+            );
+        });
 
         return redirect()->route('tickets.show', $ticket)
-            ->with('success', 'Rapat koordinasi berhasil dicatat. Tiket beralih ke tahap menunggu input notulensi oleh pemohon.');
+            ->with('success', filled($data['participant_ids'] ?? [])
+                ? 'Jadwal rapat disimpan dan undangan dikirim kepada peserta terpilih.'
+                : 'Rapat koordinasi berhasil dicatat. Tiket beralih ke tahap menunggu input notulensi oleh pemohon.');
     }
 
     /**

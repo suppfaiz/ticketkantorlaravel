@@ -7,7 +7,7 @@
 ]) || $ticket->activityLogs->isNotEmpty())
     @php
         $activityLabels = [
-            'work_completion' => ['label' => 'Pekerjaan Selesai', 'dot' => 'bg-emerald-500'],
+            'work_completion' => ['label' => 'Hasil Dikirim ke Pemohon', 'dot' => 'bg-emerald-500'],
             'progress_note'   => ['label' => 'Update Progres', 'dot' => 'bg-slate-400'],
             'code_commit'     => ['label' => 'Perbaikan Sistem', 'dot' => 'bg-slate-400'],
             'test_result'     => ['label' => 'Hasil Pengujian', 'dot' => 'bg-slate-400'],
@@ -27,50 +27,150 @@
             ]);
         }
 
-        foreach ($ticket->activityLogs as $act) {
+        foreach ($ticket->activityLogs->sortBy('id') as $act) {
             $meta = $activityLabels[$act->activity_type] ?? ['label' => 'Catatan Progres', 'dot' => 'bg-slate-400'];
             $timelineEvents->push([
                 'timestamp' => $act->created_at,
                 'label'     => $meta['label'],
-                'actor'     => $act->user->name ?? 'Teknisi IT',
+                'actor'     => $act->user?->name ?? 'Teknisi IT',
                 'content'   => trim((string) $act->content),
                 'dot'       => $meta['dot'],
             ]);
         }
 
-        $timelineEvents = $timelineEvents->sortBy(fn($e) => $e['timestamp']?->timestamp ?? 0)->values();
+        foreach ($ticket->reviews->where('decision', \App\Models\TicketReview::DECISION_ACCEPT)->sortBy('id') as $review) {
+            $timelineEvents->push([
+                'timestamp' => $review->created_at,
+                'label'     => 'Hasil Pekerjaan Disetujui',
+                'actor'     => $review->reviewer?->name ?? 'Peninjau tidak tersedia',
+                'content'   => $review->feedback === \App\Models\TicketReview::DEFAULT_ACCEPT_FEEDBACK ? null : trim((string) $review->feedback),
+                'rating'    => $review->rating,
+                'dot'       => 'bg-emerald-500',
+            ]);
+        }
+
+        $timelineEvents = $timelineEvents->sortBy(fn ($event) => $event['timestamp']?->timestamp ?? 0)->reverse();
+        $latestEvent = $timelineEvents->shift();
+        $canReview = auth()->user()->can('reviewTicket', $ticket);
+        [$workTitle, $workHint] = match ($ticket->status) {
+            \App\Models\Ticket::STATUS_READY_FOR_WORK => ['Menunggu teknisi', 'Tiket sudah masuk antrean Tim IT.'],
+            \App\Models\Ticket::STATUS_IN_PROGRESS => ['Sedang dikerjakan', 'Teknisi IT sedang menangani tiket ini.'],
+            \App\Models\Ticket::STATUS_REVISION_WORK => ['Sedang direvisi', 'Teknisi IT sedang menindaklanjuti permintaan revisi.'],
+            \App\Models\Ticket::STATUS_WAITING_USER_REVIEW => [
+                'Hasil siap diperiksa',
+                $canReview ? 'Periksa hasil pekerjaan, lalu pilih terima atau minta revisi.' : 'Hasil pekerjaan sedang menunggu konfirmasi pemohon.',
+            ],
+            \App\Models\Ticket::STATUS_COMPLETED => ['Tiket ditutup', 'Pengerjaan dan konfirmasi hasil sudah selesai.'],
+            default => [$ticket->status, null],
+        };
+        $showTarget = $ticket->target_completion_at && in_array($ticket->status, [
+            \App\Models\Ticket::STATUS_READY_FOR_WORK,
+            \App\Models\Ticket::STATUS_IN_PROGRESS,
+            \App\Models\Ticket::STATUS_REVISION_WORK,
+        ], true);
+        $formatWorkTime = fn ($date) => $date->copy()->timezone('Asia/Jakarta')->locale('id')->translatedFormat('j M Y, H:i').' WIB';
+
+        $latestReview = $ticket->reviews->sortByDesc('id')->first();
+        $revisionReview = in_array($latestReview?->decision, [\App\Models\TicketReview::DECISION_REVISE, 'Revise'], true) ? $latestReview : null;
+        $showRevision = $ticket->status === \App\Models\Ticket::STATUS_REVISION_WORK
+            || ($revisionReview && in_array($ticket->status, [\App\Models\Ticket::STATUS_READY_FOR_WORK, \App\Models\Ticket::STATUS_IN_PROGRESS], true));
+        $revisionAudit = $showRevision && blank($revisionReview?->feedback)
+            ? $ticket->auditLogs->whereIn('action', ['USER_REVIEW_REQUEST_REVISION', 'USER_REVIEW_REVISE', 'REQUESTER_REVIEWS_REVISE'])->sortByDesc('id')->first()
+            : null;
+        $revisionNote = filled($revisionReview?->feedback) ? $revisionReview->feedback : ($revisionAudit?->comments_or_reason ?: $revisionAudit?->remarks);
+        $revisionAuthor = $revisionReview?->reviewer?->name ?? $revisionAudit?->actor?->name;
+        $revisionAt = $revisionReview?->created_at ?? $revisionAudit?->created_at;
     @endphp
 
     <div class="p-4 sm:p-6">
-        <!-- Simple Header -->
-        <div class="hidden sm:flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b border-slate-100">
-            <h2 class="text-sm font-bold text-slate-900">Progres &amp; Penanganan IT</h2>
-            @if($ticket->assignedTo)
-                <span class="text-xs text-slate-500">
-                    Teknisi: <strong class="text-slate-800 font-semibold">{{ $ticket->assignedTo->name }}</strong>
-                </span>
-            @endif
-        </div>
-
-        <!-- Self Assign Action (Pool) -->
-        @can('selfAssign', $ticket)
-            <div class="mb-5 p-4 bg-slate-50 border border-slate-200 rounded-xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div class="text-xs text-slate-600">
-                    Tiket ini siap dikerjakan. Ambil tiket untuk mulai menangani.
+        <section aria-labelledby="work-status-title" class="mb-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="min-w-0">
+                    <p class="text-xs font-medium text-slate-500">Status pengerjaan</p>
+                    <h2 id="work-status-title" class="mt-1 text-base font-semibold text-slate-900">{{ $workTitle }}</h2>
+                    @if ($workHint)
+                        <p class="mt-1 text-sm text-slate-600">{{ $workHint }}</p>
+                    @endif
                 </div>
-                <form method="POST" action="{{ route('tickets.self-assign', $ticket) }}">
-                    @csrf
-                    <button type="submit" class="btn-primary text-xs py-2 px-3.5 whitespace-nowrap cursor-pointer">
-                        Ambil Tiket Ini
+                @if ($canReview)
+                    <button type="button" @click="setTab('review'); $nextTick(() => $refs.reviewPanel.focus())"
+                        class="btn-primary min-h-10 shrink-0 cursor-pointer px-3 py-2 text-xs">
+                        Konfirmasi hasil
                     </button>
-                </form>
+                @endif
             </div>
-        @endcan
+            @if ($showTarget)
+                <dl class="mt-3 border-t border-slate-200 pt-3 text-xs">
+                    <dt class="text-slate-500">Target selesai</dt>
+                    <dd class="mt-0.5 font-medium text-slate-900">
+                        <time datetime="{{ $ticket->target_completion_at->toDateString() }}">{{ $ticket->target_completion_at->copy()->locale('id')->translatedFormat('j M Y') }}</time>
+                    </dd>
+                </dl>
+            @endif
+        </section>
 
-        <!-- Pencatatan harian menjadi aksi utama; penyelesaian dibuka secara sengaja. -->
-        @if(((int) auth()->id() === (int) $ticket->assigned_to || auth()->user()->isAdmin()) && in_array($ticket->status, [\App\Models\Ticket::STATUS_IN_PROGRESS, \App\Models\Ticket::STATUS_REVISION_WORK]))
+        @if($showRevision)
+            <section aria-labelledby="work-revision-title" class="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                <h3 id="work-revision-title" class="text-sm font-semibold text-amber-900">Catatan revisi pemohon</h3>
+                @if($revisionAuthor || $revisionAt)
+                    <div class="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-amber-800">
+                        @if($revisionAuthor)
+                            <span>{{ $revisionAuthor }}</span>
+                        @endif
+                        @if($revisionAt)
+                            <time datetime="{{ $revisionAt->toIso8601String() }}">{{ $formatWorkTime($revisionAt) }}</time>
+                        @endif
+                    </div>
+                @endif
+                <p class="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800">{{ $revisionNote ?: 'Pemohon meminta perbaikan pada hasil pengerjaan tiket ini.' }}</p>
+            </section>
+        @endif
+
+        <!-- Aksi pengerjaan teknisi -->
+        @if(auth()->user()->can('addActivityLog', $ticket) || auth()->user()->can('releaseToPool', $ticket))
             <div class="mb-5 space-y-3">
-                <!-- Catat Progres -->
+                @can('completeWork', $ticket)
+                    <form method="POST" action="{{ route('tickets.complete-work', $ticket) }}" enctype="multipart/form-data" class="space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-4">
+                        @csrf
+                        <div>
+                            <h3 class="text-sm font-semibold text-slate-900">Serahkan hasil pekerjaan</h3>
+                            <p class="mt-0.5 text-xs text-slate-600">Pemohon akan menerima tiket untuk diperiksa.</p>
+                        </div>
+
+                        <details class="rounded-lg border border-slate-200 bg-white" @if($errors->getBag('completion')->any()) open @endif>
+                            <summary class="cursor-pointer px-3 py-2.5 text-xs font-medium text-slate-700">
+                                Tambah catatan atau bukti (opsional)
+                            </summary>
+                            <div class="space-y-2.5 border-t border-slate-100 p-3">
+                                <label for="completion_notes" class="sr-only">Catatan penyelesaian untuk pemohon</label>
+                                <textarea id="completion_notes" name="completion_notes" rows="3" maxlength="2000" placeholder="Catatan penyelesaian untuk pemohon..."
+                                    class="w-full text-sm rounded-lg border-slate-300 focus:border-[#1E40AF] focus:ring-[#1E40AF]">{{ old('completion_notes') }}</textarea>
+                                @error('completion_notes', 'completion')
+                                    <p class="text-xs text-rose-600">{{ $message }}</p>
+                                @enderror
+                                <div x-data="{ fileName: '' }">
+                                    <span class="block text-xs font-medium text-slate-600">Bukti hasil kerja <span class="font-normal text-slate-500">(maks. 5 MB)</span></span>
+                                    <label class="mt-1 flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-600 hover:bg-blue-50/30">
+                                        <input type="file" name="attachment" accept=".jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx" class="sr-only" @change="fileName = $event.target.files[0]?.name || ''">
+                                        <svg class="h-4 w-4 shrink-0 text-[#1E40AF]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656a6 6 0 00-8.486 8.486L6 9"/></svg>
+                                        <span class="truncate" x-text="fileName || 'Pilih berkas hasil kerja'">Pilih berkas hasil kerja</span>
+                                    </label>
+                                    @error('attachment', 'completion')
+                                        <p class="mt-1 text-xs text-rose-600">{{ $message }}</p>
+                                    @enderror
+                                </div>
+                            </div>
+                        </details>
+
+                        <div class="flex justify-end">
+                            <button type="submit" class="btn-primary w-full cursor-pointer text-xs sm:w-auto">
+                                Kirim Hasil ke Pemohon
+                            </button>
+                        </div>
+                    </form>
+                @endcan
+
+                @can('addActivityLog', $ticket)
                 <form method="POST" action="{{ route('tickets.activities.store', $ticket) }}" enctype="multipart/form-data" class="p-4 bg-slate-50/70 border border-slate-200 rounded-xl flex flex-col gap-4">
                     @csrf
                     <div class="space-y-2.5">
@@ -105,45 +205,6 @@
                         Simpan Progres
                     </button>
                 </form>
-
-                <!-- Selesaikan Pekerjaan -->
-                @can('completeWork', $ticket)
-                    <details class="group overflow-hidden rounded-xl border border-blue-200 bg-blue-50/40" @if($errors->has('completion_notes')) open @endif>
-                        <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 marker:hidden focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#1E40AF]/30">
-                            <span class="min-w-0">
-                                <span class="block text-sm font-semibold text-slate-900">Pekerjaan sudah selesai?</span>
-                                <span class="mt-0.5 block text-xs text-slate-600">Kirim hasilnya kepada pemohon untuk diperiksa.</span>
-                            </span>
-                            <span class="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-[#1E40AF]">
-                                <span class="group-open:hidden">Buka formulir</span>
-                                <span class="hidden group-open:inline">Tutup formulir</span>
-                                <svg class="h-4 w-4 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
-                            </span>
-                        </summary>
-                    <form method="POST" action="{{ route('tickets.complete-work', $ticket) }}" enctype="multipart/form-data" class="flex flex-col gap-4 border-t border-blue-100 bg-white p-4">
-                        @csrf
-                        <div class="space-y-2.5">
-                            <p class="text-xs text-slate-600">Pastikan pekerjaan siap ditinjau sebelum mengirim ke pemohon.</p>
-                            <label for="completion_notes" class="sr-only">Catatan penyelesaian untuk pemohon</label>
-                            <textarea id="completion_notes" name="completion_notes" rows="3" placeholder="Catatan penyelesaian untuk pemohon (opsional)..."
-                                class="w-full text-sm rounded-lg border-slate-300 focus:border-[#1E40AF] focus:ring-[#1E40AF] bg-white">{{ old('completion_notes') }}</textarea>
-                            <div x-data="{ fileName: '' }">
-                                <span class="block text-xs font-medium text-slate-600 mb-1.5">Bukti hasil kerja <span class="font-normal text-slate-400">(opsional, maks. 5 MB)</span></span>
-                                <label class="flex min-h-10 items-center gap-2 rounded-lg border border-dashed border-slate-300 bg-white px-3 py-2 text-xs text-slate-600 cursor-pointer hover:border-[#1E40AF] hover:bg-blue-50/30">
-                                    <input type="file" name="attachment" accept=".jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx" class="sr-only" @change="fileName = $event.target.files[0]?.name || ''">
-                                    <svg class="h-4 w-4 shrink-0 text-[#1E40AF]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" /></svg>
-                                    <span class="truncate" x-text="fileName || 'Pilih berkas hasil kerja'">Pilih berkas hasil kerja</span>
-                                </label>
-                            </div>
-                            @error('completion_notes')
-                                <p class="text-xs text-rose-600">{{ $message }}</p>
-                            @enderror
-                        </div>
-                        <button type="submit" class="btn-primary text-xs py-2 px-3.5 font-semibold self-end cursor-pointer">
-                            Kirim Hasil ke Pemohon
-                        </button>
-                    </form>
-                    </details>
                 @endcan
             </div>
 
@@ -185,32 +246,62 @@
             @endcan
         @endif
 
-        <!-- Minimalist Timeline -->
-        @if($timelineEvents->isEmpty())
-            <p class="text-xs text-slate-400 py-4 text-center">Belum ada riwayat pengerjaan.</p>
+        @if (! $latestEvent)
+            <p class="py-3 text-sm text-slate-600">Belum ada aktivitas pengerjaan.</p>
         @else
-            <div class="relative pl-5 space-y-4 before:content-[''] before:absolute before:top-2 before:bottom-2 before:left-1.5 before:w-px before:bg-slate-200">
-                @foreach($timelineEvents as $event)
-                    <div class="relative">
-                        <span class="absolute -left-5 top-1.5 w-3 h-3 rounded-full ring-4 ring-white {{ $event['dot'] }}"></span>
-
-                        <div class="text-xs">
-                            <div class="flex flex-wrap items-center justify-between gap-2">
-                                <div class="flex items-center gap-1.5">
-                                    <span class="font-semibold text-slate-900">{{ $event['label'] }}</span>
-                                    <span class="text-slate-300">&bull;</span>
-                                    <span class="text-slate-500">{{ $event['actor'] }}</span>
-                                </div>
-                                <time class="text-slate-400 tabular-nums">{{ $event['timestamp']?->format('d M Y, H:i') }}</time>
-                            </div>
-
-                            @if(!empty($event['content']))
-                                <p class="mt-1 text-slate-600 whitespace-pre-wrap leading-relaxed">{{ $event['content'] }}</p>
-                            @endif
-                        </div>
+            <section aria-labelledby="latest-work-update" class="rounded-xl border border-slate-200 bg-white">
+                <div class="space-y-2 p-4">
+                    <h3 id="latest-work-update" class="text-xs font-medium text-slate-500">Aktivitas terakhir</h3>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <p class="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                            <span class="size-2 shrink-0 rounded-full {{ $latestEvent['dot'] }}" aria-hidden="true"></span>
+                            {{ $latestEvent['label'] }}
+                        </p>
+                        @if (isset($latestEvent['rating']))
+                            <x-rating-stars :rating="$latestEvent['rating']" class="text-sm" />
+                        @endif
                     </div>
-                @endforeach
-            </div>
+                    <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-slate-600">
+                        <span>{{ $latestEvent['actor'] }}</span>
+                        @if ($latestEvent['timestamp'])
+                            <time datetime="{{ $latestEvent['timestamp']->toIso8601String() }}" class="tabular-nums">{{ $formatWorkTime($latestEvent['timestamp']) }}</time>
+                        @endif
+                    </div>
+                    @if ($latestEvent['content'] !== null && $latestEvent['content'] !== '')
+                        <p class="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700">{{ $latestEvent['content'] }}</p>
+                    @endif
+                </div>
+
+                @if ($timelineEvents->isNotEmpty())
+                    <details class="group/history border-t border-slate-200">
+                        <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2 text-xs font-semibold text-[#1E40AF] hover:bg-slate-50 [&::-webkit-details-marker]:hidden">
+                            Lihat {{ $timelineEvents->count() }} aktivitas sebelumnya
+                            <svg class="size-4 shrink-0 transition-transform group-open/history:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m6 9 6 6 6-6"/></svg>
+                        </summary>
+                        <ol class="divide-y divide-slate-100 border-t border-slate-100 px-4">
+                            @foreach ($timelineEvents as $event)
+                                <li class="space-y-1 py-3 text-xs">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <p class="font-semibold text-slate-900">{{ $event['label'] }}</p>
+                                        @if (isset($event['rating']))
+                                            <x-rating-stars :rating="$event['rating']" />
+                                        @endif
+                                    </div>
+                                    <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-slate-600">
+                                        <span>{{ $event['actor'] }}</span>
+                                        @if ($event['timestamp'])
+                                            <time datetime="{{ $event['timestamp']->toIso8601String() }}" class="tabular-nums">{{ $formatWorkTime($event['timestamp']) }}</time>
+                                        @endif
+                                    </div>
+                                    @if ($event['content'] !== null && $event['content'] !== '')
+                                        <p class="whitespace-pre-wrap break-words leading-relaxed text-slate-700">{{ $event['content'] }}</p>
+                                    @endif
+                                </li>
+                            @endforeach
+                        </ol>
+                    </details>
+                @endif
+            </section>
         @endif
     </div>
 @endif

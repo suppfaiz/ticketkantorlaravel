@@ -95,8 +95,8 @@
                                     </div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-xs text-slate-600">
-                                    <div class="font-semibold text-slate-800">{{ $ticket->requester->name }}</div>
-                                    <div class="text-xs text-slate-400">{{ $ticket->requester->departmentRecord?->name ?? $ticket->requester->department ?? 'Tanpa Departemen' }}</div>
+                                    <div class="font-semibold text-slate-800">{{ $ticket->requesterDisplayName() }}</div>
+                                    <div class="text-xs text-slate-400">{{ $ticket->requester?->departmentRecord?->name ?? $ticket->requester?->department ?? 'Tanpa Departemen' }}</div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap">
                                     <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium border {{ $ticket->classification === 'Major' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200' }}">

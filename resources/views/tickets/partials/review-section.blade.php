@@ -8,10 +8,11 @@
                         <p class="mt-1 text-sm text-slate-500">Periksa hasil kerja, lalu pilih terima atau minta revisi.</p>
                     @endcan
                 </div>
-                @if($ticket->reviews->whereNotNull('rating')->isNotEmpty())
-                    <span class="text-xs font-medium text-slate-600">
-                        Rating: <strong class="text-slate-900">{{ number_format($ticket->reviews->whereNotNull('rating')->avg('rating'), 1) }} / 5</strong>
-                    </span>
+                @php
+                    $averageRating = $ticket->reviews->whereNotNull('rating')->avg('rating');
+                @endphp
+                @if($averageRating !== null)
+                    <x-rating-stars :rating="$averageRating" />
                 @endif
             </div>
 
@@ -97,18 +98,18 @@
 
                             <div class="text-xs">
                                 <div class="flex flex-wrap items-center justify-between gap-2">
-                                    <div class="flex items-center gap-1.5">
+                                    <div class="flex flex-wrap items-center gap-1.5">
                                         <span class="font-semibold text-slate-900">{{ $isAccept ? 'Disetujui Pemohon' : 'Permintaan Revisi' }}</span>
                                         <span class="text-slate-300">&bull;</span>
-                                        <span class="text-slate-500">{{ $review->reviewer->name }}</span>
+                                        <span class="text-slate-500">{{ $review->reviewer?->name ?? 'Peninjau tidak tersedia' }}</span>
                                         @if($review->rating)
-                                            <span class="text-slate-500">&bull; Rating {{ $review->rating }}/5</span>
+                                            <x-rating-stars :rating="$review->rating" />
                                         @endif
                                     </div>
                                     <time class="text-slate-400 tabular-nums">{{ $review->created_at->format('d M Y, H:i') }}</time>
                                 </div>
 
-                                @if($review->feedback && $review->feedback !== 'Pekerjaan disetujui oleh Pemohon.')
+                                @if($review->feedback && $review->feedback !== \App\Models\TicketReview::DEFAULT_ACCEPT_FEEDBACK)
                                     <p class="mt-1 text-slate-600 leading-relaxed">{{ $review->feedback }}</p>
                                 @endif
                             </div>

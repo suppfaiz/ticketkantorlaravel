@@ -66,12 +66,14 @@
                     </svg>
                 </div>
                 <h3 class="text-sm font-semibold text-slate-800">Belum Ada Tiket</h3>
-                <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">Anda belum pernah mengajukan tiket permohonan ke Tim IT. Buat tiket pertama Anda sekarang.</p>
-                <div class="mt-3.5">
-                    <a href="{{ route('tickets.create') }}" class="btn-primary text-xs py-2 px-3.5">
-                        Ajukan Tiket Sekarang
-                    </a>
-                </div>
+                <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">Anda belum memiliki tiket yang dapat ditampilkan.</p>
+                @can('create', \App\Models\Ticket::class)
+                    <div class="mt-3.5">
+                        <a href="{{ route('tickets.create') }}" class="btn-primary text-xs py-2 px-3.5">
+                            Ajukan Tiket Sekarang
+                        </a>
+                    </div>
+                @endcan
             </div>
         @else
             <!-- Mobile Native Separated Cards View (Handphone Only, Hidden on sm: Desktop) -->

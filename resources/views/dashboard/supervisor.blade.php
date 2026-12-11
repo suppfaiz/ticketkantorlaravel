@@ -1,7 +1,7 @@
 <x-app-layout>
     <x-slot name="header">
         <div class="flex items-center justify-between gap-3 py-1">
-            <h1 class="text-base sm:text-xl font-bold text-slate-900 tracking-tight truncate">Dashboard Atasan Langsung</h1>
+            <h1 class="text-base sm:text-xl font-bold text-slate-900 tracking-tight truncate">{{ auth()->user()->isDivisionHead() ? 'Dashboard Kabag Divisi' : 'Dashboard Atasan Langsung' }}</h1>
             <a href="{{ route('tickets.create') }}" class="px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-semibold rounded-lg bg-[#1E40AF] max-sm:bg-white/20 max-sm:ring-1 max-sm:ring-white/30 hover:bg-[#1D4ED8] text-white shadow-xs flex items-center gap-1.5 transition-all shrink-0">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
@@ -108,8 +108,8 @@
                                     </div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-xs text-slate-600">
-                                    <div class="font-semibold text-slate-800">{{ $ticket->requester->name }}</div>
-                                    <div class="text-xs text-slate-400">{{ $ticket->requester->departmentRecord?->name ?? $ticket->requester->department ?? 'Tanpa Departemen' }}</div>
+                                    <div class="font-semibold text-slate-800">{{ $ticket->requesterDisplayName() }}</div>
+                                    <div class="text-xs text-slate-400">{{ $ticket->requester?->departmentRecord?->name ?? $ticket->requester?->department ?? 'Tanpa Departemen' }}</div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap">
                                     <x-ticket-priority-badge :priority="$ticket->priority" />

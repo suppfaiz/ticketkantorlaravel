@@ -171,10 +171,10 @@ class ChatController extends Controller
             'message' => $messageText,
         ]);
 
-        $ticket->loadMissing(['requester', 'supervisor', 'assignedTo']);
+        $ticket->loadMissing(['requester', 'supervisor', 'assignedTo', 'collaborators']);
         app(TicketNotificationService::class)->notifyUsers(
             ticket: $ticket,
-            recipients: [$ticket->requester, $ticket->supervisor, $ticket->assignedTo],
+            recipients: $ticket->assignedTechnicians()->merge([$ticket->requester, $ticket->supervisor]),
             event: 'discussion_added',
             title: 'Diskusi tiket diperbarui',
             message: $request->user()->name.' menambahkan komentar pada diskusi tiket.',

@@ -16,6 +16,8 @@ class ProductionSeeder extends Seeder
      */
     public function run(): void
     {
+        $this->call(LoaLevelSeeder::class);
+
         // 1. Default Corporate Departments
         $deptIt = Department::firstOrCreate(
             ['code' => 'IT'],

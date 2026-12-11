@@ -148,7 +148,7 @@ class DashboardAndAuditTest extends TestCase
         $response->assertViewIs('dashboard.it_developer');
         $response->assertSee('Dashboard Tim IT');
         $response->assertSee('Reset Password Admin GA');
-        $response->assertSee('Ambil Tiket');
+        $response->assertSee('Lihat detail');
     }
 
     public function test_it_developer_dashboard_shows_active_work_as_dismissible_notification(): void

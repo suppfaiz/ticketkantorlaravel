@@ -12,6 +12,7 @@ class TicketReview extends Model
 
     public const DECISION_ACCEPT = 'Accept';
     public const DECISION_REVISE = 'Revisi';
+    public const DEFAULT_ACCEPT_FEEDBACK = 'Pekerjaan disetujui oleh Pemohon.';
 
     public $timestamps = false;
 

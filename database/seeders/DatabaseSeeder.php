@@ -22,6 +22,8 @@ class DatabaseSeeder extends Seeder
             return;
         }
 
+        $this->call(LoaLevelSeeder::class);
+
         // 1. Departments
         $deptIt = Department::firstOrCreate(
             ['code' => 'IT'],

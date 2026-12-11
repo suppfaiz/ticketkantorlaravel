@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\MeetingMinutes;
+use App\Models\Ticket;
+use App\Notifications\MeetingInvitationNotification;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\DatabaseNotification;
@@ -31,9 +34,25 @@ class NotificationController extends Controller
 
         $notification->markAsRead();
 
-        $url = (string) ($notification->data['url'] ?? route('notifications.index'));
+        if ($notification->type === MeetingInvitationNotification::class) {
+            $meeting = MeetingMinutes::find((int) ($notification->data['meeting_id'] ?? 0));
+            if ($meeting && $request->user()->can('viewInvitation', $meeting)) {
+                return redirect()->route('meetings.show', $meeting);
+            }
 
-        return redirect()->to(str_starts_with($url, url('/')) ? $url : route('notifications.index'));
+            return redirect()->route('notifications.index');
+        }
+
+        $ticketId = $notification->data['ticket_id'] ?? null;
+        $ticket = (is_int($ticketId) || is_string($ticketId)) && ctype_digit((string) $ticketId)
+            ? Ticket::find((int) $ticketId)
+            : null;
+
+        if ($ticket && $request->user()->can('view', $ticket)) {
+            return redirect()->route('tickets.show', $ticket);
+        }
+
+        return redirect()->route('notifications.index');
     }
 
     public function readAll(Request $request): RedirectResponse

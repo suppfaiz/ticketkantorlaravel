@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Ticket;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class DeveloperTicketQueuesTest extends TestCase
@@ -26,12 +27,48 @@ class DeveloperTicketQueuesTest extends TestCase
         $completed = $this->ticket('TICK-QUEUE-0007', Ticket::STATUS_COMPLETED, $requester, $developer);
         $othersCompleted = $this->ticket('TICK-QUEUE-0008', Ticket::STATUS_COMPLETED, $requester, $otherDeveloper);
 
+        $teamUrl = route('tickets.index', ['developer_queue' => 'team']);
+        $this->actingAs($developer)->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee($teamUrl)
+            ->assertViewHas('teamActiveTickets', fn ($tickets) => $tickets->modelKeys() === [
+                $othersWork->id, $revision->id, $active->id,
+            ])
+            ->assertSeeTextInOrder([
+                'Pengerjaan Tim IT', '3 tiket aktif', $othersWork->ticket_number,
+                $otherDeveloper->name, $revision->ticket_number, $active->ticket_number, 'Pool Tiket Siap Dikerjakan',
+            ])
+            ->assertSee('href="'.route('tickets.show', $othersWork).'"', false)
+            ->assertDontSee($waitingReview->ticket_number)
+            ->assertDontSee($othersCompleted->ticket_number);
+
+        $this->get($teamUrl)
+            ->assertOk()
+            ->assertViewHas('developerQueue', 'team')
+            ->assertSee($active->ticket_number)
+            ->assertSee($revision->ticket_number)
+            ->assertSee($othersWork->ticket_number)
+            ->assertSee($otherDeveloper->name)
+            ->assertDontSee($pool->ticket_number)
+            ->assertDontSee($waitingReview->ticket_number)
+            ->assertDontSee($othersCompleted->ticket_number);
+
+        $this->actingAs($developer)->post(route('tickets.activities.store', $othersWork), ['content' => 'Progres'])
+            ->assertForbidden();
+        $unrelatedRequester = User::factory()->create(['role' => User::ROLE_REQUESTER]);
+        $this->actingAs($unrelatedRequester)->get($teamUrl)
+            ->assertOk()
+            ->assertViewHas('developerQueue', null)
+            ->assertDontSee($othersWork->ticket_number);
+
         $this->actingAs($developer)
             ->get(route('tickets.index', ['developer_queue' => 'unassigned']))
             ->assertOk()
             ->assertSee('Tiket Belum Di-assign')
             ->assertSee($pool->ticket_number)
-            ->assertSee('Ambil Tiket')
+            ->assertSee('Lihat detail')
+            ->assertSee('href="'.route('tickets.show', $pool).'"', false)
+            ->assertDontSee(route('tickets.self-assign', $pool))
             ->assertDontSee($assignedPool->ticket_number)
             ->assertDontSee($active->ticket_number);
 
@@ -53,6 +90,32 @@ class DeveloperTicketQueuesTest extends TestCase
             ->assertSee($completed->ticket_number)
             ->assertDontSee($active->ticket_number)
             ->assertDontSee($othersCompleted->ticket_number);
+
+        Storage::fake('local')->put('tickets/bukti-pool.pdf', 'Bukti permintaan');
+        $attachment = $pool->attachments()->create([
+            'uploader_id' => $requester->id,
+            'file_name' => 'bukti-pool.pdf',
+            'stored_path' => 'tickets/bukti-pool.pdf',
+            'file_size_bytes' => 16,
+            'mime_type' => 'application/pdf',
+            'created_at' => now(),
+        ]);
+
+        $detailUrl = route('tickets.show', $pool);
+        $claimUrl = route('tickets.self-assign', $pool);
+        $this->get($detailUrl)
+            ->assertOk()
+            ->assertSeeTextInOrder([$pool->description, 'bukti-pool.pdf', 'Ambil tiket ini'])
+            ->assertSee('action="'.$claimUrl.'"', false);
+        $this->get(route('tickets.attachments.download', [$pool, $attachment]))->assertDownload('bukti-pool.pdf');
+        $this->assertDatabaseHas('tickets', [
+            'id' => $pool->id, 'status' => Ticket::STATUS_READY_FOR_WORK, 'assigned_to' => null,
+        ]);
+
+        $this->post($claimUrl)->assertRedirect($detailUrl);
+        $this->assertDatabaseHas('tickets', [
+            'id' => $pool->id, 'status' => Ticket::STATUS_IN_PROGRESS, 'assigned_to' => $developer->id,
+        ]);
     }
 
     private function ticket(string $number, string $status, User $requester, ?User $developer = null): Ticket

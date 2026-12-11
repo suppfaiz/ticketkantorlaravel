@@ -11,6 +11,10 @@ use App\Services\AuditTrailService;
 use App\Services\TicketNotificationService;
 use App\Services\TicketStateMachine;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class TicketActivityController extends Controller
 {
@@ -75,42 +79,62 @@ class TicketActivityController extends Controller
 
     public function complete(CompleteWorkRequest $request, Ticket $ticket): RedirectResponse
     {
-        $completionNotes = trim((string) $request->input('completion_notes'));
-        if ($completionNotes === '') {
-            $completionNotes = 'Pekerjaan telah diselesaikan oleh tim IT Developer.';
+        $storedPath = null;
+        $actor = $request->user();
+
+        try {
+            DB::transaction(function () use ($request, $ticket, $actor, &$storedPath) {
+                $current = Ticket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
+                $this->authorize('completeWork', $current);
+
+                $completionNotes = trim((string) $request->input('completion_notes'));
+                if ($completionNotes === '') {
+                    $completionNotes = 'Pekerjaan telah diselesaikan oleh Tim IT.';
+                }
+
+                if ($file = $request->file('attachment')) {
+                    $storedPath = $file->store('tickets/'.$current->id, 'local');
+                    if ($storedPath === false) {
+                        throw ValidationException::withMessages([
+                            'attachment' => 'Bukti hasil kerja gagal disimpan. Coba unggah kembali.',
+                        ])->errorBag('completion');
+                    }
+
+                    TicketAttachment::create([
+                        'ticket_id' => $current->id,
+                        'uploader_id' => $actor->id,
+                        'file_name' => $file->getClientOriginalName(),
+                        'stored_path' => $storedPath,
+                        'file_size_bytes' => $file->getSize(),
+                        'mime_type' => $file->getClientMimeType(),
+                        'created_at' => now(),
+                    ]);
+                    $completionNotes .= "\n[Bukti Penyelesaian: ".$file->getClientOriginalName().']';
+                }
+
+                TicketActivityLog::create([
+                    'ticket_id' => $current->id,
+                    'user_id' => $actor->id,
+                    'activity_type' => 'work_completion',
+                    'content' => $completionNotes,
+                    'created_at' => now(),
+                ]);
+
+                $this->stateMachine->transition(
+                    ticket: $current,
+                    toStatus: Ticket::STATUS_WAITING_USER_REVIEW,
+                    actor: $actor,
+                    action: 'IT_DEV_COMPLETE_WORK',
+                    remarks: $completionNotes
+                );
+            });
+        } catch (Throwable $exception) {
+            if (is_string($storedPath)) {
+                Storage::disk('local')->delete($storedPath);
+            }
+
+            throw $exception;
         }
-
-        if ($request->hasFile('attachment')) {
-            $file = $request->file('attachment');
-            $storedPath = $file->store('tickets/'.$ticket->id, 'local');
-            TicketAttachment::create([
-                'ticket_id' => $ticket->id,
-                'uploader_id' => $request->user()->id,
-                'file_name' => $file->getClientOriginalName(),
-                'stored_path' => $storedPath,
-                'file_size_bytes' => $file->getSize(),
-                'mime_type' => $file->getClientMimeType(),
-                'created_at' => now(),
-            ]);
-            $completionNotes .= "\n[Bukti Penyelesaian: ".$file->getClientOriginalName().']';
-        }
-
-        // Record work completion activity log
-        TicketActivityLog::create([
-            'ticket_id' => $ticket->id,
-            'user_id' => $request->user()->id,
-            'activity_type' => 'work_completion',
-            'content' => $completionNotes,
-            'created_at' => now(),
-        ]);
-
-        $this->stateMachine->transition(
-            ticket: $ticket,
-            toStatus: Ticket::STATUS_WAITING_USER_REVIEW,
-            actor: $request->user(),
-            action: 'IT_DEV_COMPLETE_WORK',
-            remarks: $completionNotes
-        );
 
         return redirect()->route('tickets.show', $ticket)
             ->with('success', "Pengerjaan tiket {$ticket->ticket_number} telah selesai dan diteruskan ke Pemohon untuk tahap review akhir.");

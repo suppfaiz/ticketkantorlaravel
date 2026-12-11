@@ -1,7 +1,8 @@
 <?php
 
 use App\Http\Controllers\Api\LoaWebhookController;
-use Illuminate\Http\Request;
+use App\Http\Controllers\Api\SyncOfficeUsersController;
+use App\Http\Middleware\AuthenticateOfficeUserSync;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -16,6 +17,10 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::prefix('v1')->group(function () {
+    Route::post('/office/users/sync', SyncOfficeUsersController::class)
+        ->middleware(['throttle:60,1,office-user-sync:', AuthenticateOfficeUserSync::class])
+        ->name('api.office.users.sync');
+
     Route::post('/webhooks/loa-decision', [LoaWebhookController::class, 'handle'])
         ->middleware('verify.loa.signature');
 });

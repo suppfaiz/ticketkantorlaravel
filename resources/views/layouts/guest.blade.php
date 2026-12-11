@@ -5,7 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="csrf-token" content="{{ csrf_token() }}">
 
-        <title>{{ config('app.name', 'NALA IT Helpdesk') }} - Masuk</title>
+        <title>{{ config('app.name') }} - Masuk</title>
+
+        @include('layouts.partials.favicon')
 
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
@@ -17,12 +19,9 @@
 
             <div class="relative mx-auto flex min-h-[calc(100vh-4rem)] max-w-md items-center justify-center">
                 <div class="w-full rounded-2xl border border-slate-200 bg-white p-6 shadow-xl shadow-slate-300/30 sm:p-8">
-                    <a href="/" class="mx-auto mb-8 block w-fit" aria-label="NALA IT Helpdesk">
-                        <img
-                            src="{{ asset('images/logo-nala.png') }}"
-                            alt="NALA"
-                            class="h-14 w-auto max-w-full object-contain"
-                        >
+                    <a href="/" class="mx-auto mb-6 flex w-fit items-center gap-2.5 text-xl font-bold tracking-tight text-[#1E40AF]">
+                        <span class="grid h-8 w-8 place-items-center rounded-lg bg-[#1E40AF] text-base text-white" aria-hidden="true">T</span>
+                        {{ config('app.name') }}
                     </a>
 
                     {{ $slot }}

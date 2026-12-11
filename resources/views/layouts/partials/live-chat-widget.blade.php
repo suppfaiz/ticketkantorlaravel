@@ -309,7 +309,7 @@
         <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200/80 flex items-center justify-between gap-2 text-[11px] text-slate-600 shrink-0">
             <div class="truncate">
                 <span class="text-slate-400">Pemohon:</span>
-                <strong class="text-slate-800 font-semibold">{{ $ticket->requester->name }}</strong>
+                <strong class="text-slate-800 font-semibold">{{ $ticket->requesterDisplayName() }}</strong>
             </div>
             <div class="truncate text-right">
                 <span class="text-slate-400">Teknisi:</span>

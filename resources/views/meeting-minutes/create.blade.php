@@ -154,7 +154,7 @@
                 <div class="space-y-3 text-xs">
                     <div>
                         <div class="text-xs text-slate-400 font-medium">Pemohon</div>
-                        <div class="font-semibold text-slate-900 mt-0.5">{{ $ticket->requester->name }}</div>
+                        <div class="font-semibold text-slate-900 mt-0.5">{{ $ticket->requesterDisplayName() }}</div>
                     </div>
                     <div>
                         <div class="text-xs text-slate-400 font-medium">Kategori</div>

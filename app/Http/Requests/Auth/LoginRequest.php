@@ -4,6 +4,7 @@ namespace App\Http\Requests\Auth;
 
 use App\Models\User;
 use App\Services\Contracts\SsoServiceInterface;
+use App\Services\OfficeProfileSyncService;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -29,6 +30,13 @@ class LoginRequest extends FormRequest
      */
     public function rules(): array
     {
+        if (config('services.sso.driver') === 'office') {
+            return [
+                'username' => ['required', 'string', 'max:191'],
+                'password' => ['required', 'string'],
+            ];
+        }
+
         return [
             'email' => ['required', 'string', 'email'],
             'password' => ['required', 'string'],
@@ -44,8 +52,10 @@ class LoginRequest extends FormRequest
     {
         $this->ensureIsNotRateLimited();
 
+        $office = config('services.sso.driver') === 'office';
+        $identifier = $office ? $this->input('username') : $this->input('email');
         $ssoService = app(SsoServiceInterface::class);
-        $ssoResult = $ssoService->authenticate($this->input('email'), $this->input('password'));
+        $ssoResult = $ssoService->authenticate($identifier, $this->input('password'));
 
         if ($ssoResult['success']) {
             $ssoUserData = $ssoResult['user'] ?? [];
@@ -53,7 +63,24 @@ class LoginRequest extends FormRequest
             $ssoId = $ssoUserData['sso_id'] ?? null;
             $driver = (string) config('services.sso.driver');
 
-            if ($driver === 'local') {
+            if ($office) {
+                $user = $ssoId ? User::where('sso_id', (string) $ssoId)->first() : null;
+                if (! $user && $email && User::where('email', $email)->exists()) {
+                    RateLimiter::hit($this->throttleKey());
+
+                    throw ValidationException::withMessages([
+                        'username' => 'Email API kantor sudah digunakan akun Helpdesk lain. Hubungi administrator untuk memasangkan ID pengguna.',
+                    ]);
+                }
+
+                $user ??= User::create([
+                    'sso_id' => (string) $ssoId,
+                    'name' => $ssoUserData['name'],
+                    'email' => $email,
+                    'role' => User::ROLE_REQUESTER,
+                    'password' => null,
+                ]);
+            } elseif ($driver === 'local') {
                 $user = User::where('email', $email)->first();
             } else {
                 $user = $ssoId
@@ -74,11 +101,13 @@ class LoginRequest extends FormRequest
                 RateLimiter::hit($this->throttleKey());
 
                 throw ValidationException::withMessages([
-                    'email' => 'Akun lokal tidak ditemukan.',
+                    $office ? 'username' : 'email' => $office
+                        ? 'ID pengguna API belum dipasangkan ke akun Helpdesk. Hubungi administrator.'
+                        : 'Akun lokal tidak ditemukan.',
                 ]);
             }
 
-            if ($driver !== 'local' && $ssoId && ! $user->sso_id) {
+            if (! $office && $driver !== 'local' && $ssoId && ! $user->sso_id) {
                 $user->update([
                     'sso_id' => $ssoId,
                     'department' => $ssoUserData['department'] ?? $user->department,
@@ -91,8 +120,26 @@ class LoginRequest extends FormRequest
                 ]);
             }
 
+            if ($office && ($user->name !== $ssoUserData['name'] || $user->email !== $email)) {
+                if ($user->email !== $email && User::where('email', $email)->whereKeyNot($user->id)->exists()) {
+                    RateLimiter::hit($this->throttleKey());
+
+                    throw ValidationException::withMessages([
+                        'username' => 'Email API kantor sudah digunakan akun Helpdesk lain. Hubungi administrator.',
+                    ]);
+                }
+
+                $user->update(['name' => $ssoUserData['name'], 'email' => $email]);
+            }
+
+            if ($office) {
+                $user = app(OfficeProfileSyncService::class)->sync($user, $ssoUserData);
+            }
+
             Auth::login($user, $this->boolean('remember'));
-            session(['sso_token' => $ssoResult['token'] ?? null]);
+            if (! $office) {
+                session(['sso_token' => $ssoResult['token'] ?? null]);
+            }
             RateLimiter::clear($this->throttleKey());
 
             return;
@@ -100,8 +147,14 @@ class LoginRequest extends FormRequest
 
         RateLimiter::hit($this->throttleKey());
 
+        if ($office && ($ssoResult['inactive'] ?? false)) {
+            throw ValidationException::withMessages([
+                'account_inactive' => 'Akun kantor Anda dinonaktifkan. Hubungi administrator aplikasi kantor.',
+            ]);
+        }
+
         throw ValidationException::withMessages([
-            'email' => $ssoResult['error'] ?? trans('auth.failed'),
+            $office ? 'username' : 'email' => $ssoResult['error'] ?? trans('auth.failed'),
         ]);
     }
 
@@ -121,7 +174,7 @@ class LoginRequest extends FormRequest
         $seconds = RateLimiter::availableIn($this->throttleKey());
 
         throw ValidationException::withMessages([
-            'email' => trans('auth.throttle', [
+            config('services.sso.driver') === 'office' ? 'username' : 'email' => trans('auth.throttle', [
                 'seconds' => $seconds,
                 'minutes' => ceil($seconds / 60),
             ]),
@@ -133,6 +186,8 @@ class LoginRequest extends FormRequest
      */
     public function throttleKey(): string
     {
-        return Str::transliterate(Str::lower($this->string('email')).'|'.$this->ip());
+        $field = config('services.sso.driver') === 'office' ? 'username' : 'email';
+
+        return Str::transliterate(Str::lower($this->string($field)).'|'.$this->ip());
     }
 }

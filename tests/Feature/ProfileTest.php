@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Department;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -19,6 +20,44 @@ class ProfileTest extends TestCase
             ->get('/profile');
 
         $response->assertOk();
+    }
+
+    public function test_office_profile_shows_email_role_and_division_from_user_info(): void
+    {
+        config()->set('services.sso.driver', 'office');
+        $division = Department::create([
+            'code' => 'OFFICE-25',
+            'name' => 'Divisi Operasional',
+            'office_division_id' => '25',
+        ]);
+        $user = User::factory()->create([
+            'email' => 'pegawai@example.test',
+            'role' => User::ROLE_SUPERVISOR,
+            'department_id' => $division->id,
+            'sso_metadata' => ['office_role' => 'spv', 'office_division_id' => '25'],
+        ]);
+
+        $this->actingAs($user)->get('/profile')
+            ->assertOk()
+            ->assertSee('pegawai@example.test')
+            ->assertSee('SPV')
+            ->assertSee('Divisi Operasional')
+            ->assertDontSee('name="email"', false);
+
+        $this->actingAs($user)->patch('/profile', [
+            'name' => 'Changed',
+            'email' => 'changed@example.test',
+        ])->assertForbidden();
+    }
+
+    public function test_office_profile_explains_when_division_is_null(): void
+    {
+        config()->set('services.sso.driver', 'office');
+        $user = User::factory()->create(['department_id' => null, 'department' => null]);
+
+        $this->actingAs($user)->get('/profile')
+            ->assertOk()
+            ->assertSee('Belum tersedia dari User Info');
     }
 
     public function test_profile_information_can_be_updated(): void

@@ -10,6 +10,8 @@ class EnterpriseSsoService implements SsoServiceInterface
 {
     protected string $apiUrl;
 
+    protected string $loginUrl;
+
     protected string $clientId;
 
     protected string $clientSecret;
@@ -19,6 +21,7 @@ class EnterpriseSsoService implements SsoServiceInterface
     public function __construct()
     {
         $this->apiUrl = rtrim((string) config('services.sso.api_url', 'https://sso.kantor.com/api/v1'), '/');
+        $this->loginUrl = (string) (config('services.sso.login_url') ?: "{$this->apiUrl}/auth/login");
         $this->clientId = (string) config('services.sso.client_id', 'it-helpdesk-client');
         $this->clientSecret = (string) config('services.sso.client_secret', '');
         $this->jwtPublicKey = config('services.sso.jwt_public_key');
@@ -29,16 +32,21 @@ class EnterpriseSsoService implements SsoServiceInterface
      */
     public function authenticate(string $username, string $password): array
     {
+        $response = null;
+        $startedAt = microtime(true);
         try {
             $response = Http::timeout(5)
                 ->withHeaders([
                     'X-Client-Id' => $this->clientId,
                     'Accept' => 'application/json',
                 ])
-                ->post("{$this->apiUrl}/auth/login", [
+                ->post($this->loginUrl, [
                     'username' => $username,
                     'password' => $password,
                 ]);
+            app(ExternalApiAuditService::class)->recordResponse(
+                'sso', 'login', 'POST', $this->loginUrl, $response, $startedAt,
+            );
 
             if ($response->successful()) {
                 $data = $response->json();
@@ -65,6 +73,11 @@ class EnterpriseSsoService implements SsoServiceInterface
                 'error' => 'Kredensial SSO tidak sah atau akun tidak ditemukan.',
             ];
         } catch (\Throwable $e) {
+            if ($response === null) {
+                app(ExternalApiAuditService::class)->recordConnectionError(
+                    'sso', 'login', 'POST', $this->loginUrl, $startedAt,
+                );
+            }
             Log::error('SSO Authentication request failed: '.$e->getMessage());
 
             return [

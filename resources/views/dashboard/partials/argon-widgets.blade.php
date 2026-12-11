@@ -48,14 +48,14 @@
         </div>
 
         <div class="space-y-4">
-            <!-- Item 1: NALA Helpdesk Core -->
+            <!-- Ticketing -->
             <a href="{{ route('tickets.index') }}" class="block group">
                 <div class="flex items-center justify-between text-xs mb-1.5">
                     <div class="flex items-center gap-2.5">
                         <div class="w-6 h-6 rounded bg-[#1E40AF] text-white flex items-center justify-center font-bold text-xs shadow-xs group-hover:scale-110 transition-transform">
                             B
                         </div>
-                        <span class="font-semibold text-slate-800 group-hover:text-[#1E40AF] transition-colors truncate max-w-[150px]">Sistem Helpdesk NALA</span>
+                        <span class="font-semibold text-slate-800 group-hover:text-[#1E40AF] transition-colors truncate max-w-[150px]">{{ config('app.name') }}</span>
                     </div>
                     <span class="text-xs font-bold text-slate-500">60%</span>
                 </div>

@@ -14,12 +14,14 @@ use App\Models\User;
 use App\Services\ApprovalDelegationService;
 use App\Services\AuditTrailService;
 use App\Services\Contracts\LoaServiceInterface;
+use App\Services\DivisionLoaApprover;
 use App\Services\TicketService;
 use App\Services\TicketStateMachine;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -48,9 +50,9 @@ class TicketController extends Controller
         // Scope queries by role (least privilege)
         if ($hasExecutiveDelegation || $user->isAdmin()) {
             // Existing executive flow grants visibility to the full ticket list.
-        } elseif ($user->isRequester()) {
+        } elseif ($user->isRequester() || in_array($user->role, [User::ROLE_KADIV_DIVISI, User::ROLE_OFFICE_UNMAPPED], true)) {
             $query->where('requester_id', $user->id);
-        } elseif ($user->isSupervisor()) {
+        } elseif ($user->isSupervisor() || $user->isDivisionHead()) {
             $supervisorIds = $delegations
                 ->delegatedUserIds($user, ApprovalDelegation::SCOPE_SUPERVISOR)
                 ->push($user->id)
@@ -68,7 +70,7 @@ class TicketController extends Controller
                     Ticket::STATUS_WAITING_USER_REVIEW,
                     Ticket::STATUS_REVISION_WORK,
                     Ticket::STATUS_COMPLETED,
-                ])->orWhere('assigned_to', $user->id);
+                ])->orWhere(fn ($assigned) => $assigned->assignedToTechnician($user->id));
             });
         }
         // IT Head, Kadiv IT, Direksi, and Admin see all tickets
@@ -119,8 +121,9 @@ class TicketController extends Controller
         if ($user->isItDeveloper()) {
             match ($this->developerQueue($request)) {
                 'unassigned' => $query->where('status', Ticket::STATUS_READY_FOR_WORK)->whereNull('assigned_to'),
-                'active' => $query->where('assigned_to', $user->id)->whereIn('status', [Ticket::STATUS_IN_PROGRESS, Ticket::STATUS_REVISION_WORK]),
-                'completed' => $query->where('assigned_to', $user->id)->whereIn('status', [Ticket::STATUS_WAITING_USER_REVIEW, Ticket::STATUS_COMPLETED]),
+                'active' => $query->assignedToTechnician($user->id)->inActiveWork(),
+                'team' => $query->inActiveWork(),
+                'completed' => $query->assignedToTechnician($user->id)->whereIn('status', [Ticket::STATUS_WAITING_USER_REVIEW, Ticket::STATUS_COMPLETED]),
                 default => null,
             };
         }
@@ -170,7 +173,7 @@ class TicketController extends Controller
     {
         $queue = $request->query('developer_queue');
 
-        return $request->user()->isItDeveloper() && in_array($queue, ['unassigned', 'active', 'completed'], true)
+        return $request->user()->isItDeveloper() && in_array($queue, ['unassigned', 'active', 'team', 'completed'], true)
             ? $queue
             : null;
     }
@@ -210,23 +213,23 @@ class TicketController extends Controller
         $baseQuery = Ticket::with(['requester.departmentRecord', 'supervisor', 'assignedTo', 'meetingMinutes'])
             ->where('status', '!=', Ticket::STATUS_CANCELLED);
 
-        if ($user->isRequester()) {
+        if ($user->isRequester() || in_array($user->role, [User::ROLE_KADIV_DIVISI, User::ROLE_OFFICE_UNMAPPED], true)) {
             $baseQuery->where('requester_id', $user->id);
-        } elseif ($user->isSupervisor()) {
+        } elseif ($user->isSupervisor() || $user->isDivisionHead()) {
             $baseQuery->where(function ($q) use ($user) {
                 $q->where('supervisor_id', $user->id)
                     ->orWhere('requester_id', $user->id);
             });
         } elseif ($user->isItDeveloper()) {
             // Teknisi hanya melihat timeline tiket yang dia kerjakan sendiri
-            $baseQuery->where('assigned_to', $user->id);
+            $baseQuery->assignedToTechnician($user->id);
         } elseif ($user->isKadivIt() || $user->isDireksi()) {
             $baseQuery->where('classification', Ticket::CLASSIFICATION_MAJOR);
         }
         // Kabag IT (it_head) & Admin dapat melihat seluruh timeline tiket
 
         if (($user->isItHead() || $user->isAdmin()) && $request->filled('assigned_to')) {
-            $baseQuery->where('assigned_to', (int) $request->query('assigned_to'));
+            $baseQuery->assignedToTechnician((int) $request->query('assigned_to'));
         }
 
         if ($request->filled('category')) {
@@ -446,13 +449,17 @@ class TicketController extends Controller
     public function create(): View
     {
         $this->authorize('create', Ticket::class);
-        $user = auth()->user();
-        $supervisor = $user->supervisor;
+        $supervisor = null;
+        $approverMessage = null;
+        try {
+            $supervisor = $this->ticketService->submissionApprover(auth()->user());
+        } catch (ValidationException $exception) {
+            $approverMessage = $exception->errors()['supervisor'][0];
+        }
 
-        $availableSupervisors = User::where('role', 'supervisor')->get();
         $categories = TicketCategory::activeNames();
 
-        return view('tickets.create', compact('supervisor', 'availableSupervisors', 'categories'));
+        return view('tickets.create', compact('supervisor', 'approverMessage', 'categories'));
     }
 
     public function store(StoreTicketRequest $request): RedirectResponse
@@ -464,13 +471,7 @@ class TicketController extends Controller
         );
 
         // Dispatch LOA Atasan via LOA Service
-        if ($ticket->status === Ticket::STATUS_WAITING_SUPERVISOR && $ticket->supervisor_id) {
-            app(LoaServiceInterface::class)->dispatch(
-                $ticket,
-                ExternalLoaTransaction::LEVEL_SUPERVISOR,
-                ['supervisor_id' => $ticket->supervisor_id]
-            );
-        }
+        $this->dispatchSupervisorApprovalIfNeeded($ticket);
 
         return redirect()->route('tickets.show', $ticket)
             ->with('success', "Tiket {$ticket->ticket_number} berhasil diajukan.");
@@ -483,13 +484,15 @@ class TicketController extends Controller
         $ticket->load([
             'requester.departmentRecord',
             'supervisor',
-            'assignedTo',
+            'assignedTo.departmentRecord',
+            'collaborators.departmentRecord',
             'attachments.uploader',
             'meetingMinutes.author',
             'meetingMinutes.approver',
             'activityLogs.user',
             'reviews.reviewer',
             'auditLogs.actor',
+            'externalLoaTransactions',
             'discussions.sender',
         ]);
 
@@ -498,24 +501,26 @@ class TicketController extends Controller
             ->orderBy('name')
             ->get();
 
-        $supervisors = User::whereIn('role', [
-            User::ROLE_SUPERVISOR,
-            User::ROLE_IT_HEAD,
-            User::ROLE_KADIV_IT,
-            User::ROLE_DIREKSI,
-        ])
+        $supervisors = User::whereIn('role', User::LOA_APPROVER_ROLES)
             ->where('is_active', true)
             ->orderBy('name')
             ->get();
 
-        return view('tickets.show', compact('ticket', 'itDevelopers', 'supervisors'));
+        $meetingCandidates = request()->user()->can('scheduleMeeting', $ticket)
+            ? User::where('is_active', true)->with('departmentRecord:id,name')
+                ->orderBy('name')->get(['id', 'name', 'department_id', 'department'])
+                ->map(fn (User $user) => [
+                    'id' => (string) $user->id,
+                    'name' => $user->name,
+                    'division' => $user->departmentRecord?->name ?? $user->department,
+                ])
+            : collect();
+
+        return view('tickets.show', compact('ticket', 'itDevelopers', 'supervisors', 'meetingCandidates'));
     }
 
-    public function submitDraft(
-        Request $request,
-        Ticket $ticket,
-        TicketStateMachine $stateMachine
-    ): RedirectResponse {
+    public function submitDraft(Request $request, Ticket $ticket): RedirectResponse
+    {
         $this->authorize('update', $ticket);
 
         if ($ticket->status !== Ticket::STATUS_DRAFT) {
@@ -523,29 +528,8 @@ class TicketController extends Controller
                 ->with('info', 'Tiket ini sudah tidak berstatus Draf.');
         }
 
-        $requester = $ticket->requester ?? $request->user();
-        $bypassesSupervisor = ($requester->isSupervisor() || $requester->isAdmin()) &&
-            (! $requester->supervisor_id || (int) $requester->supervisor_id === (int) $requester->id);
-
-        $targetStatus = $bypassesSupervisor
-            ? Ticket::STATUS_WAITING_IT_HEAD
-            : Ticket::STATUS_WAITING_SUPERVISOR;
-
-        $stateMachine->transition(
-            ticket: $ticket,
-            toStatus: $targetStatus,
-            actor: $request->user(),
-            action: 'SUBMIT_DRAFT_TICKET',
-            remarks: 'Draf tiket diajukan resmi oleh pemohon.'
-        );
-
-        if ($ticket->status === Ticket::STATUS_WAITING_SUPERVISOR && $ticket->supervisor_id) {
-            app(LoaServiceInterface::class)->dispatch(
-                $ticket,
-                ExternalLoaTransaction::LEVEL_SUPERVISOR,
-                ['supervisor_id' => $ticket->supervisor_id]
-            );
-        }
+        $ticket = $this->ticketService->submitDraft($ticket, $request->user());
+        $this->dispatchSupervisorApprovalIfNeeded($ticket);
 
         return redirect()->route('tickets.show', $ticket)
             ->with('success', "Draf tiket {$ticket->ticket_number} berhasil diajukan ke alur persetujuan.");
@@ -612,12 +596,14 @@ class TicketController extends Controller
 
     public function update(UpdateTicketRequest $request, Ticket $ticket): RedirectResponse
     {
-        $this->ticketService->updateTicket(
+        $updatedTicket = $this->ticketService->updateTicket(
             ticket: $ticket,
             requester: $request->user(),
             data: $request->validated(),
             attachments: $request->file('attachments', [])
         );
+
+        $this->dispatchSupervisorApprovalIfNeeded($updatedTicket);
 
         return redirect()->route('tickets.show', $ticket)
             ->with('success', "Tiket {$ticket->ticket_number} berhasil diperbarui dan diajukan ulang.");
@@ -628,16 +614,45 @@ class TicketController extends Controller
         $this->authorize('view', $ticket);
 
         $latestTransaction = $ticket->externalLoaTransactions()->latest()->first();
-        if ($latestTransaction) {
-            if ($latestTransaction->sync_status === ExternalLoaTransaction::SYNC_FAILED) {
-                $loaService->retry($latestTransaction);
-            } else {
-                $loaService->pollStatus($latestTransaction);
+        if (! $latestTransaction) {
+            return redirect()->route('tickets.show', $ticket)
+                ->with('info', 'Belum ada pengajuan LOA untuk tiket ini.');
+        }
+
+        if ($latestTransaction->sync_status === ExternalLoaTransaction::SYNC_FAILED) {
+            $retried = $loaService->retry($latestTransaction);
+            if ($retried->sync_status === ExternalLoaTransaction::SYNC_FAILED) {
+                return redirect()->route('tickets.show', $ticket)
+                    ->with('error', 'Pengiriman ke LOA belum berhasil. Silakan coba lagi atau hubungi administrator.');
+            }
+        } else {
+            $result = $loaService->pollStatus($latestTransaction);
+            if (($result['status'] ?? null) === 'sync_failed') {
+                return redirect()->route('tickets.show', $ticket)
+                    ->with('error', 'Status LOA belum dapat dibaca. Silakan coba lagi nanti.');
             }
         }
 
         return redirect()->route('tickets.show', $ticket)
             ->with('success', 'Status LOA eksternal berhasil disinkronkan.');
+    }
+
+    private function dispatchSupervisorApprovalIfNeeded(Ticket $ticket): void
+    {
+        if ($ticket->status !== Ticket::STATUS_WAITING_SUPERVISOR) {
+            return;
+        }
+
+        $externalLoa = in_array(config('services.loa.driver'), ['api', 'enterprise'], true);
+        if (! $externalLoa && ! $ticket->supervisor_id) {
+            return;
+        }
+
+        app(LoaServiceInterface::class)->dispatch(
+            $ticket,
+            ExternalLoaTransaction::LEVEL_SUPERVISOR,
+            $externalLoa ? [] : ['supervisor_id' => $ticket->supervisor_id],
+        );
     }
 
     public function itHeadDecision(
@@ -665,6 +680,7 @@ class TicketController extends Controller
         }
 
         if ($decision === 'major_approved' || $decision === 'Major') {
+            app(DivisionLoaApprover::class)->requireExecutiveRole(ExternalLoaTransaction::LEVEL_KADIV_IT_OPS);
             $ticket->update(['classification' => Ticket::CLASSIFICATION_MAJOR]);
             $stateMachine->transition(
                 ticket: $ticket,

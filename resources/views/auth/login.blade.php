@@ -1,7 +1,7 @@
 <x-guest-layout>
+    @php($officeLogin = config('services.sso.driver') === 'office')
     <div class="mb-7 text-center">
         <h1 class="text-2xl font-bold tracking-tight text-slate-900">Masuk</h1>
-        <p class="mt-1 text-sm text-slate-500">NALA IT Helpdesk</p>
     </div>
 
     <x-auth-session-status class="mb-4" :status="session('status')" />
@@ -10,25 +10,25 @@
         @csrf
 
         <div>
-            <label for="email" class="mb-2 block text-sm font-semibold text-slate-700">Email</label>
+            <label for="{{ $officeLogin ? 'username' : 'email' }}" class="mb-2 block text-sm font-semibold text-slate-700">{{ $officeLogin ? 'Username kantor' : 'Email' }}</label>
             <input
-                id="email"
-                type="email"
-                name="email"
-                value="{{ old('email') }}"
+                id="{{ $officeLogin ? 'username' : 'email' }}"
+                type="{{ $officeLogin ? 'text' : 'email' }}"
+                name="{{ $officeLogin ? 'username' : 'email' }}"
+                value="{{ old($officeLogin ? 'username' : 'email') }}"
                 required
                 autofocus
                 autocomplete="username"
-                placeholder="nama@kantor.com"
+                placeholder="{{ $officeLogin ? 'Username kantor' : 'nama@kantor.com' }}"
                 class="w-full rounded-xl border-slate-300 bg-white px-4 py-3 text-sm shadow-sm transition focus:border-[#1E40AF] focus:ring-[#1E40AF]"
             >
-            <x-input-error :messages="$errors->get('email')" class="mt-2" />
+            <x-input-error :messages="$errors->get($officeLogin ? 'username' : 'email')" class="mt-2" />
         </div>
 
         <div>
             <div class="mb-2 flex items-center justify-between gap-4">
                 <label for="password" class="text-sm font-semibold text-slate-700">Kata sandi</label>
-                @if (Route::has('password.request'))
+                @if (! $officeLogin && Route::has('password.request'))
                     <a href="{{ route('password.request') }}" class="text-xs font-semibold text-[#1E40AF] hover:underline">
                         Lupa sandi?
                     </a>
@@ -86,7 +86,7 @@
             x-data="{ open: true }"
             x-init="$nextTick(() => $refs.closeButton.focus())"
             x-show="open"
-            @keydown.escape.window="open = false; $nextTick(() => document.getElementById('email')?.focus())"
+            @keydown.escape.window="open = false; $nextTick(() => document.getElementById('{{ $officeLogin ? 'username' : 'email' }}')?.focus())"
             class="fixed inset-0 z-50 flex items-center justify-center px-4 py-6"
         >
             <div class="absolute inset-0 bg-slate-950/55" aria-hidden="true"></div>
@@ -110,7 +110,7 @@
                 <button
                     type="button"
                     x-ref="closeButton"
-                    @click="open = false; $nextTick(() => document.getElementById('email')?.focus())"
+                    @click="open = false; $nextTick(() => document.getElementById('{{ $officeLogin ? 'username' : 'email' }}')?.focus())"
                     class="mt-6 w-full rounded-xl bg-[#1E40AF] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E40AF] focus:ring-offset-2"
                 >
                     Mengerti

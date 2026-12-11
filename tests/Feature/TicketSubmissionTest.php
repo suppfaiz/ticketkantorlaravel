@@ -89,4 +89,18 @@ class TicketSubmissionTest extends TestCase
         $this->assertNull($requester->fresh()->supervisor_id);
         $this->assertDatabaseMissing('tickets', ['requester_id' => $requester->id]);
     }
+
+    public function test_staff_cannot_submit_to_former_supervisor_who_is_now_staff(): void
+    {
+        $this->supervisor->update(['role' => User::ROLE_STAFF]);
+        $this->requester->update(['role' => User::ROLE_STAFF]);
+
+        $this->actingAs($this->requester)->post('/tickets', [
+            'title' => 'Permohonan perubahan akses',
+            'category' => 'Software',
+            'description' => 'Permohonan ini menunggu penetapan approver yang benar.',
+        ])->assertSessionHasErrors('supervisor');
+
+        $this->assertDatabaseMissing('tickets', ['requester_id' => $this->requester->id]);
+    }
 }

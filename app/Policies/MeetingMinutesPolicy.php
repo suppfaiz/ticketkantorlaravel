@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Models\MeetingMinutes;
 use App\Models\Ticket;
 use App\Models\User;
 use Illuminate\Auth\Access\HandlesAuthorization;
@@ -9,6 +10,17 @@ use Illuminate\Auth\Access\HandlesAuthorization;
 class MeetingMinutesPolicy
 {
     use HandlesAuthorization;
+
+    public function viewInvitation(User $user, MeetingMinutes $meeting): bool
+    {
+        return $user->is_active && (
+            $user->isAdmin()
+            || $user->isItHead()
+            || $meeting->scheduled_by_id === $user->id
+            || $meeting->ticket?->requester_id === $user->id
+            || $meeting->participants()->whereKey($user->id)->exists()
+        );
+    }
 
     public function scheduleMeeting(User $user, Ticket $ticket): bool
     {

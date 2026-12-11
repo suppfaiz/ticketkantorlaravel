@@ -56,6 +56,7 @@
                 id: null,
                 name: '',
                 email: '',
+                sso_id: '',
                 role: 'requester',
                 department_id: '',
                 supervisor_id: '',
@@ -68,6 +69,7 @@
                     id: user.id,
                     name: user.name,
                     email: user.email,
+                    sso_id: user.sso_id || '',
                     role: user.role,
                     department_id: user.department_id || '',
                     supervisor_id: user.supervisor_id || '',
@@ -175,6 +177,7 @@
                         'id' => $u->id,
                         'name' => $u->name,
                         'email' => $u->email,
+                        'sso_id' => $u->sso_id,
                         'role' => $u->role,
                         'department_id' => $u->department_id,
                         'supervisor_id' => $u->supervisor_id,
@@ -262,6 +265,7 @@
                                             'id' => $u->id,
                                             'name' => $u->name,
                                             'email' => $u->email,
+                                            'sso_id' => $u->sso_id,
                                             'role' => $u->role,
                                             'department_id' => $u->department_id,
                                             'supervisor_id' => $u->supervisor_id,
@@ -310,9 +314,14 @@
                             <input type="email" name="email" required placeholder="andi@kantor.internal" class="w-full text-xs rounded-lg border-slate-300 focus:border-[#1E40AF] focus:ring-[#1E40AF]">
                         </div>
                         <div>
-                            <label class="block font-semibold text-slate-700 mb-1">Kata Sandi Awal <span class="text-rose-500">*</span></label>
-                            <input type="password" name="password" required minlength="6" placeholder="Minimal 6 karakter" class="w-full text-xs rounded-lg border-slate-300 focus:border-[#1E40AF] focus:ring-[#1E40AF]">
+                            <label class="block font-semibold text-slate-700 mb-1">Kata Sandi Awal @if(config('services.sso.driver') !== 'office')<span class="text-rose-500">*</span>@endif</label>
+                            <input type="password" name="password" @if(config('services.sso.driver') !== 'office') required @endif minlength="6" placeholder="{{ config('services.sso.driver') === 'office' ? 'Tidak diperlukan untuk login API' : 'Minimal 6 karakter' }}" class="w-full text-xs rounded-lg border-slate-300 focus:border-[#1E40AF] focus:ring-[#1E40AF]">
                         </div>
+                    </div>
+
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1">ID User API Kantor (opsional)</label>
+                        <input type="text" name="sso_id" placeholder="Nilai datas.id_user" class="w-full text-xs rounded-lg border-slate-300 focus:border-[#1E40AF] focus:ring-[#1E40AF]">
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -386,6 +395,11 @@
                                 <input type="password" name="password" minlength="6" maxlength="100" required autocomplete="new-password" placeholder="Kata sandi baru (minimal 6 karakter)" aria-label="Kata sandi baru" class="mt-2 w-full text-xs rounded-lg border-slate-300 focus:border-[#1E40AF] focus:ring-[#1E40AF]">
                             </template>
                         </div>
+                    </div>
+
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1">ID User API Kantor (opsional)</label>
+                        <input type="text" name="sso_id" x-model="editingUser.sso_id" placeholder="Nilai datas.id_user" class="w-full text-xs rounded-lg border-slate-300 focus:border-[#1E40AF] focus:ring-[#1E40AF]">
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">

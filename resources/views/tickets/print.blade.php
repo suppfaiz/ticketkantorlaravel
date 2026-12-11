@@ -3,7 +3,8 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Berita Acara Tiket {{ $ticket->ticket_number }} - {{ config('app.name', 'Helpdesk IT') }}</title>
+    <title>Berita Acara Tiket {{ $ticket->ticket_number }} - {{ config('app.name') }}</title>
+    @include('layouts.partials.favicon')
     @vite(['resources/css/app.css'])
     <style>
         @media print {
@@ -75,9 +76,9 @@
                     </tr>
                     <tr class="border-b border-slate-200">
                         <td class="py-2 px-3 bg-slate-50 font-semibold text-slate-600 border-r border-slate-200">Nama Pemohon</td>
-                        <td class="py-2 px-3 text-slate-800 border-r border-slate-200 w-1/4">{{ $ticket->requester->name }}</td>
+                        <td class="py-2 px-3 text-slate-800 border-r border-slate-200 w-1/4">{{ $ticket->requesterDisplayName() }}</td>
                         <td class="py-2 px-3 bg-slate-50 font-semibold text-slate-600 border-r border-slate-200 w-1/4">Divisi / Unit Kerja</td>
-                        <td class="py-2 px-3 text-slate-800">{{ $ticket->requester->departmentRecord?->name ?? $ticket->requester->department ?? '-' }}</td>
+                        <td class="py-2 px-3 text-slate-800">{{ $ticket->requester?->departmentRecord?->name ?? $ticket->requester?->department ?? '-' }}</td>
                     </tr>
                     <tr class="border-b border-slate-200">
                         <td class="py-2 px-3 bg-slate-50 font-semibold text-slate-600 border-r border-slate-200">Kategori Request</td>
@@ -156,7 +157,7 @@
                 <div class="border border-slate-300 rounded p-3 text-center">
                     <div class="text-[11px] text-slate-500 font-semibold uppercase">Pemohon</div>
                     <div class="my-3 py-1 rounded bg-emerald-50 text-emerald-700 font-bold text-[10px] uppercase">Diajukan Elektronik</div>
-                    <div class="font-bold text-slate-900 truncate">{{ $ticket->requester->name }}</div>
+                    <div class="font-bold text-slate-900 truncate">{{ $ticket->requesterDisplayName() }}</div>
                     <div class="text-[11px] text-slate-500 tabular-nums">{{ ($ticket->submitted_at ?? $ticket->created_at)->format('d/m/Y H:i') }}</div>
                 </div>
 
@@ -167,7 +168,7 @@
                     @else
                         <div class="my-3 py-1 rounded bg-slate-100 text-slate-500 font-semibold text-[10px] uppercase">Menunggu / Belum</div>
                     @endif
-                    <div class="font-bold text-slate-900 truncate">{{ $ticket->supervisor?->name ?? '-' }}</div>
+                    <div class="font-bold text-slate-900 truncate">{{ $ticket->supervisorDisplayName() }}</div>
                     <div class="text-[11px] text-slate-500 tabular-nums">{{ $ticket->approved_by_supervisor_at ? $ticket->approved_by_supervisor_at->format('d/m/Y H:i') : '-' }}</div>
                 </div>
 

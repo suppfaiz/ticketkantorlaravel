@@ -40,6 +40,10 @@ class ApprovalDelegationService
 
     public function canActFor(User $actor, User $delegator, string $scope): bool
     {
+        if (! $delegator->is_active || ! $delegator->isEligibleLoaApprover()) {
+            return false;
+        }
+
         return $actor->id === $delegator->id
             || $this->activeDelegationFor($delegator, $scope)?->delegate_id === $actor->id;
     }
@@ -74,7 +78,7 @@ class ApprovalDelegationService
         $delegator = $delegation->delegator;
         $delegate = $delegation->delegate;
 
-        if (! $delegation->is_active || ! $delegate->is_active || $delegation->notified_at) {
+        if (! $delegation->is_active || ! $delegator || ! $delegate?->is_active || $delegation->notified_at) {
             return;
         }
 

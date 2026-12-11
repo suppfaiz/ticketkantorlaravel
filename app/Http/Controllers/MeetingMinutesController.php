@@ -41,7 +41,9 @@ class MeetingMinutesController extends Controller
             ['ticket_id' => $ticket->id],
             [
                 'author_id' => $request->user()->id,
-                'meeting_date' => $request->input('meeting_date'),
+                'meeting_date' => $ticket->meetingMinutes?->scheduled_by_id
+                    ? $ticket->meetingMinutes->meeting_date
+                    : $request->input('meeting_date'),
                 'attendees' => $request->input('attendees'),
                 'scope_summary' => $request->input('scope_summary'),
                 'deliverables' => $request->input('deliverables'),

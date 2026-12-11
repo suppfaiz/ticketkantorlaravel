@@ -6,6 +6,8 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class CompleteWorkRequest extends FormRequest
 {
+    protected $errorBag = 'completion';
+
     public function authorize(): bool
     {
         $ticket = $this->route('ticket');

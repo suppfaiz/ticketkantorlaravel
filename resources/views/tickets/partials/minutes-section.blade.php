@@ -28,6 +28,11 @@
                     <div class="font-bold text-slate-800 tabular-nums mt-0.5">
                         {{ $ticket->meetingMinutes->meeting_date ? $ticket->meetingMinutes->meeting_date->format('d M Y, H:i') . ' WIB' : '-' }}
                     </div>
+                    @can('viewInvitation', $ticket->meetingMinutes)
+                        @if($ticket->meetingMinutes->scheduled_by_id)
+                            <a href="{{ route('meetings.show', $ticket->meetingMinutes) }}" class="mt-2 inline-flex text-xs font-semibold text-[#1E40AF] hover:underline">Lihat detail undangan</a>
+                        @endif
+                    @endcan
                 </div>
 
                 <div>

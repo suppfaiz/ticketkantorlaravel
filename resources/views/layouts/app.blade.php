@@ -6,7 +6,9 @@
         <meta name="csrf-token" content="{{ csrf_token() }}">
         <meta name="app-base-url" content="{{ rtrim(url('/'), '/') }}">
 
-        <title>{{ config('app.name', 'NALA') }} - Navigasi Aduan dan Layanan Andal</title>
+        <title>{{ config('app.name') }}</title>
+
+        @include('layouts.partials.favicon')
 
         <!-- Scripts -->
         @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -99,7 +101,7 @@
                 @endif
 
                 <!-- Main Page Content -->
-                <main class="flex-1 px-3.5 sm:px-6 lg:px-8 pt-4 sm:py-6 pb-24 lg:pb-6 w-full">
+                <main class="w-full flex-1 px-3.5 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] pt-4 sm:px-6 sm:pt-6 lg:px-8 lg:pb-6">
                     {{ $slot }}
                 </main>
             </div>

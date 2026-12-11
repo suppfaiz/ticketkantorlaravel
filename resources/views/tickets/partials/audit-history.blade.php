@@ -19,6 +19,8 @@
         'APPROVE_MEETING_MINUTES'       => 'Notulensi Disetujui',
         'REVISE_MEETING_MINUTES'        => 'Revisi Notulensi',
         'IT_DEV_SELF_ASSIGN'            => 'Diambil Teknisi IT',
+        'IT_ADD_COLLABORATORS'          => 'Rekan pengerjaan ditambahkan',
+        'IT_REMOVE_COLLABORATOR'        => 'Rekan pengerjaan dilepas',
         'ADD_ACTIVITY_NOTE'             => 'Update Progres Teknisi',
         'IT_DEV_COMPLETE_WORK'          => 'Pekerjaan Selesai',
         'USER_REVIEW_ACCEPT'            => 'Diterima & Ditutup Pemohon',
@@ -39,6 +41,7 @@
             @foreach($ticket->auditLogs as $log)
                 @php
                     $label = $actionLabels[$log->action] ?? ucwords(strtolower(str_replace('_', ' ', $log->action)));
+                    $auditTime = $log->created_at->copy()->timezone('Asia/Jakarta')->locale('id');
                     $dotColor = str_contains($log->action, 'REJECT')
                         ? 'bg-rose-500'
                         : (str_contains($log->action, 'REVISION') || str_contains($log->action, 'REVISE')
@@ -57,7 +60,7 @@
                                 <span class="text-slate-300">&bull;</span>
                                 <span class="text-slate-500">{{ $log->actor?->name ?? 'Sistem' }}</span>
                             </div>
-                            <time class="text-slate-400 tabular-nums">{{ $log->created_at->format('d M Y, H:i') }}</time>
+                            <time datetime="{{ $auditTime->toIso8601String() }}" class="text-slate-400 tabular-nums">{{ $auditTime->translatedFormat('j M Y, H:i') }} WIB</time>
                         </div>
 
                         @if($log->remarks)

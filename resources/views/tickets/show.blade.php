@@ -45,25 +45,25 @@
     @include('tickets.partials.visual_stepper')
 
     @php
-        $defaultTab = 'detail';
-        if (session('active_tab') === 'discussion') {
-            $defaultTab = 'discussion';
-        } elseif ($ticket->status === \App\Models\Ticket::STATUS_WAITING_USER_REVIEW && (auth()->id() === $ticket->requester_id || auth()->user()->isAdmin())) {
-            $defaultTab = 'review';
-        } elseif (in_array($ticket->status, [
-            \App\Models\Ticket::STATUS_WAITING_MAJOR_MEETING,
-            \App\Models\Ticket::STATUS_WAITING_USER_MINUTES,
-            \App\Models\Ticket::STATUS_REVISION_MINUTES,
-            \App\Models\Ticket::STATUS_WAITING_MINUTES_APPROVAL
-        ])) {
-            $defaultTab = 'minutes';
-        } elseif (in_array($ticket->status, [
-            \App\Models\Ticket::STATUS_READY_FOR_WORK,
-            \App\Models\Ticket::STATUS_IN_PROGRESS,
-            \App\Models\Ticket::STATUS_REVISION_WORK
-        ]) && auth()->user()->isItDeveloper()) {
-            $defaultTab = 'activities';
-        }
+        $canClaim = auth()->user()->can('selfAssign', $ticket);
+        $defaultTab = match (true) {
+            $canClaim => 'detail',
+            session('active_tab') === 'discussion' => 'discussion',
+            $ticket->status === \App\Models\Ticket::STATUS_WAITING_USER_REVIEW
+                && (auth()->id() === $ticket->requester_id || auth()->user()->isAdmin()) => 'review',
+            in_array($ticket->status, [
+                \App\Models\Ticket::STATUS_WAITING_MAJOR_MEETING,
+                \App\Models\Ticket::STATUS_WAITING_USER_MINUTES,
+                \App\Models\Ticket::STATUS_REVISION_MINUTES,
+                \App\Models\Ticket::STATUS_WAITING_MINUTES_APPROVAL,
+            ], true) => 'minutes',
+            in_array($ticket->status, [
+                \App\Models\Ticket::STATUS_READY_FOR_WORK,
+                \App\Models\Ticket::STATUS_IN_PROGRESS,
+                \App\Models\Ticket::STATUS_REVISION_WORK,
+            ], true) && (auth()->user()->isItDeveloper() || auth()->id() === $ticket->requester_id) => 'activities',
+            default => 'detail',
+        };
     @endphp
 
     <div 
@@ -116,7 +116,7 @@
 
             <!-- ACTION PANEL: Tahap E (Waiting User Review / Verification Banner) -->
             @can('reviewTicket', $ticket)
-                <div x-show="activeTab !== 'review'" style="display: none;" class="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 shadow-xs">
+                <div x-show="activeTab !== 'review' && activeTab !== 'activities'" style="display: none;" class="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 shadow-xs">
                     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div class="flex min-w-0 items-start gap-2.5">
                             <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-emerald-500"></span>
@@ -137,8 +137,8 @@
                 <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                         <div>
-                            <h2 class="text-sm font-bold text-slate-900">Persetujuan Atasan Langsung</h2>
-                            <p class="text-xs text-slate-500 mt-0.5">Tinjau permohonan dari <strong class="text-slate-800">{{ $ticket->requester->name }}</strong> sebelum diteruskan ke Kepala Bagian IT.</p>
+                            <h2 class="text-sm font-bold text-slate-900">{{ $ticket->supervisor?->isDivisionHead() ? 'Persetujuan Kabag Divisi' : 'Persetujuan Atasan Langsung' }}</h2>
+                            <p class="text-xs text-slate-500 mt-0.5">Tinjau permohonan dari <strong class="text-slate-800">{{ $ticket->requesterDisplayName() }}</strong> sebelum diteruskan ke {{ $ticket->loa_stage_code === 'supervisor' ? 'Kabag Divisi' : 'Kepala Bagian IT' }}.</p>
                         </div>
 
                         <div class="flex flex-wrap items-center gap-2 shrink-0">
@@ -177,7 +177,7 @@
                             @csrf
                             <h3 class="text-base font-bold text-slate-900 mb-1">Setujui Permohonan Tiket</h3>
                             <p class="text-xs text-slate-500 mb-4">
-                                Tiket akan disetujui dan diteruskan ke Kepala Bagian IT.
+                                Tiket akan disetujui dan diteruskan ke {{ $ticket->loa_stage_code === 'supervisor' ? 'Kabag Divisi' : 'Kepala Bagian IT' }}.
                             </p>
                             <div class="mb-5">
                                 <label class="block text-xs font-semibold text-slate-700 mb-1">Catatan Persetujuan (Opsional)</label>
@@ -565,12 +565,12 @@
             @endcan
 
             <!-- ACTION PANEL: Tahap C.3 (Setting & Pelaksanaan Rapat Koordinasi Major oleh Kabag IT) -->
-            @if((auth()->user()->isItHead() || auth()->user()->isAdmin()) && $ticket->status === \App\Models\Ticket::STATUS_WAITING_MAJOR_MEETING)
+            @can('scheduleMeeting', $ticket)
                 <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                         <div>
                             <h2 class="text-sm font-bold text-slate-900">Penjadwalan Rapat Koordinasi Major</h2>
-                            <p class="text-xs text-slate-500 mt-0.5">Tentukan jadwal dan peserta rapat bersama pemohon (<strong class="text-slate-800">{{ $ticket->requester->name }}</strong>).</p>
+                            <p class="text-xs text-slate-500 mt-0.5">Tentukan jadwal dan peserta rapat bersama pemohon (<strong class="text-slate-800">{{ $ticket->requesterDisplayName() }}</strong>).</p>
                         </div>
 
                         <button
@@ -584,28 +584,34 @@
                     </div>
 
                     <!-- MODAL: Schedule Meeting -->
-                    <x-modal name="modal-schedule-meeting-action" focusable>
-                        <form action="{{ route('tickets.schedule-meeting', $ticket) }}" method="POST" class="p-6" onsubmit="if (history.replaceState) { history.replaceState(null, null, '#minutes'); }">
+                    <x-modal name="modal-schedule-meeting-action" :show="$errors->getBag('scheduleMeeting')->any()" focusable>
+                        <form action="{{ route('tickets.schedule-meeting', $ticket) }}" method="POST" class="max-h-[calc(100dvh-4rem)] overflow-y-auto p-4 sm:p-6" onsubmit="if (history.replaceState) { history.replaceState(null, null, '#minutes'); }">
                             @csrf
-                            <h3 class="text-base font-bold text-slate-900 mb-1">Jadwal Rapat Koordinasi Major</h3>
-                            <p class="text-xs text-slate-500 mb-4">
-                                Catat waktu pelaksanaan rapat dan daftar peserta yang hadir.
-                            </p>
+                            <h3 class="mb-4 text-base font-bold text-slate-900">Jadwalkan rapat Major</h3>
+                            @if($errors->getBag('scheduleMeeting')->any())
+                                <ul role="alert" class="mb-4 list-inside list-disc rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                                    @foreach($errors->getBag('scheduleMeeting')->all() as $message)
+                                        <li>{{ $message }}</li>
+                                    @endforeach
+                                </ul>
+                            @endif
 
                             <div class="space-y-4 mb-5 text-xs">
                                 <div>
-                                    <label for="meeting_date_action" class="block font-semibold text-slate-700 mb-1">Tanggal &amp; Waktu Rapat <span class="text-red-500">*</span></label>
-                                    <input type="datetime-local" name="meeting_date" id="meeting_date_action" required value="{{ now()->format('Y-m-d\TH:i') }}" class="w-full text-xs rounded-lg border-slate-300 focus:border-[#1E40AF] focus:ring-[#1E40AF] bg-white">
+                                    <label for="meeting_date_action" class="block font-semibold text-slate-700 mb-1">Tanggal &amp; waktu rapat (WIB) <span class="text-red-500">*</span></label>
+                                    <input type="datetime-local" name="meeting_date" id="meeting_date_action" required value="{{ old('meeting_date', now('Asia/Jakarta')->format('Y-m-d\TH:i')) }}" class="w-full text-xs rounded-lg border-slate-300 focus:border-[#1E40AF] focus:ring-[#1E40AF] bg-white">
                                 </div>
 
+                                @include('tickets.partials.meeting-participant-picker')
+
                                 <div>
-                                    <label for="attendees_summary_action" class="block font-semibold text-slate-700 mb-1">Daftar Peserta Rapat <span class="text-red-500">*</span></label>
-                                    <textarea name="attendees_summary" id="attendees_summary_action" rows="3" required placeholder="Contoh: Kabag IT, Pemohon ({{ $ticket->requester->name }}), Kepala Unit..." class="w-full text-xs rounded-lg border-slate-300 focus:border-[#1E40AF] focus:ring-[#1E40AF] bg-white"></textarea>
+                                    <label for="meeting_location_action" class="mb-1 block font-semibold text-slate-700">Lokasi atau tautan rapat <span class="font-normal text-slate-500">(opsional)</span></label>
+                                    <input type="text" name="meeting_location" id="meeting_location_action" maxlength="500" value="{{ old('meeting_location') }}" placeholder="Ruang rapat atau tautan konferensi video" class="w-full rounded-lg border-slate-300 bg-white text-xs focus:border-[#1E40AF] focus:ring-[#1E40AF]">
                                 </div>
 
                                 <div>
                                     <label for="notes_action" class="block font-semibold text-slate-700 mb-1">Agenda Rapat (Opsional)</label>
-                                    <input type="text" name="notes" id="notes_action" placeholder="Contoh: Pembahasan ruang lingkup dan timeline." class="w-full text-xs rounded-lg border-slate-300 focus:border-[#1E40AF] focus:ring-[#1E40AF] bg-white">
+                                    <textarea name="notes" id="notes_action" rows="2" placeholder="Bahas ruang lingkup dan target pengerjaan." class="w-full text-xs rounded-lg border-slate-300 focus:border-[#1E40AF] focus:ring-[#1E40AF] bg-white">{{ old('notes') }}</textarea>
                                 </div>
                             </div>
 
@@ -614,13 +620,13 @@
                                     Batal
                                 </button>
                                 <button type="submit" class="btn-primary text-xs">
-                                    Simpan Jadwal Rapat
+                                    Simpan dan kirim undangan
                                 </button>
                             </div>
                         </form>
                     </x-modal>
                 </div>
-            @endif
+            @endcan
 
             <!-- ACTION PANEL: Tahap C.4 (Input / Revisi Notulensi Rapat Koordinasi Major) -->
             @if(($ticket->requester_id === auth()->id() || auth()->user()->isItHead() || auth()->user()->isAdmin()) && in_array($ticket->status, [\App\Models\Ticket::STATUS_WAITING_USER_MINUTES, \App\Models\Ticket::STATUS_REVISION_MINUTES], true))
@@ -1002,27 +1008,7 @@
                 </div>
             @endif
 
-            @if($ticket->status === \App\Models\Ticket::STATUS_REVISION_WORK)
-                @php
-                    $latestWorkRevise = $ticket->reviews->where('decision', 'Revise')->sortByDesc('created_at')->first();
-                    $latestWorkReviseAudit = $ticket->auditLogs->whereIn('action', ['USER_REVIEW_REVISE', 'REQUESTER_REVIEWS_REVISE'])->sortByDesc('created_at')->first();
-                    $workReviseNote = $latestWorkRevise?->feedback ?? $latestWorkReviseAudit?->remarks ?? 'Pemohon meminta perbaikan pada hasil pengerjaan tiket ini.';
-                @endphp
-                <div class="bg-amber-50 border border-amber-200/90 rounded-xl p-4 text-xs text-amber-900 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div class="flex items-start gap-3">
-                        <div class="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                        </div>
-                        <div>
-                            <div class="font-bold text-amber-900 text-sm">Permintaan Revisi Hasil Pengerjaan dari Pemohon</div>
-                            <div class="mt-1 text-slate-700 leading-relaxed whitespace-pre-wrap">{{ $workReviseNote }}</div>
-                        </div>
-                    </div>
-                    <button type="button" @click="setTab('activities')" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs shrink-0 self-start sm:self-center cursor-pointer">
-                        Buka Panel Pengerjaan &rarr;
-                    </button>
-                </div>
-            @endif
+            @include('tickets.partials.work-team')
 
             <!-- Unified Main Content Card (Tabs + Active Tab Body) -->
             <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
@@ -1134,7 +1120,7 @@
                                                 <div class="text-xs text-slate-400 truncate mt-0.5">
                                                     <span>{{ number_format($attachment->file_size_bytes / 1024, 1) }} KB</span>
                                                     <span class="sm:hidden">&bull; {{ $attachment->created_at->format('d M Y') }}</span>
-                                                    <span class="hidden sm:inline">&bull; Diunggah oleh {{ $attachment->uploader->name }} ({{ $attachment->created_at->format('d/m/Y H:i') }})</span>
+                                                    <span class="hidden sm:inline">&bull; {{ $attachment->uploader ? 'Diunggah oleh '.$attachment->uploader->name : 'Pengunggah tidak tersedia' }} ({{ $attachment->created_at->format('d/m/Y H:i') }})</span>
                                                 </div>
                                             </div>
                                         </div>
@@ -1153,6 +1139,28 @@
                             </div>
                         @endif
                     </div>
+                    @if ($canClaim)
+                        @php
+                            $availableTechnicians = $itDevelopers->where('id', '!=', auth()->id());
+                        @endphp
+                        <form method="POST" action="{{ route('tickets.self-assign', $ticket) }}" class="space-y-3 rounded-xl border border-blue-100 bg-blue-50/60 p-3.5">
+                            @csrf
+                            @if ($availableTechnicians->isNotEmpty())
+                                <details @if($errors->hasAny(['technician_ids', 'technician_ids.*'])) open @endif>
+                                    <summary class="cursor-pointer text-sm font-semibold text-[#1E40AF]">Pilih rekan teknisi <span class="font-normal text-slate-500">(opsional)</span></summary>
+                                    <div class="mt-2">
+                                        @include('tickets.partials.technician-picker')
+                                    </div>
+                                </details>
+                            @endif
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <p class="text-xs text-slate-600">Tiket masuk ke daftar pengerjaan Anda dan rekan yang dipilih.</p>
+                                <button type="submit" class="btn-primary min-h-10 w-full cursor-pointer text-xs sm:w-auto">
+                                    Ambil tiket ini
+                                </button>
+                            </div>
+                        </form>
+                    @endif
                 </div>
 
                 <!-- TAB CONTENT: Forum Diskusi Tiket -->
@@ -1182,7 +1190,7 @@
 
                 <!-- TAB CONTENT 4: Ulasan Kepuasan (Tahap E) -->
                 @if($ticket->status === \App\Models\Ticket::STATUS_WAITING_USER_REVIEW || $ticket->reviews->isNotEmpty())
-                    <div x-show="activeTab === 'review'" style="display: none;">
+                    <div hidden :hidden="activeTab !== 'review'" x-ref="reviewPanel" tabindex="-1">
                         @includeWhen(view()->exists('tickets.partials.review-section'), 'tickets.partials.review-section')
                     </div>
                 @endif
@@ -1207,7 +1215,7 @@
                 >
                     <h3 class="text-sm font-bold text-slate-900">Pemohon</h3>
                     <div class="flex items-center gap-2 lg:hidden">
-                        <span class="text-xs font-medium text-slate-700 truncate max-w-[140px]">{{ $ticket->requester->name }}</span>
+                        <span class="text-xs font-medium text-slate-700 truncate max-w-[140px]">{{ $ticket->requesterDisplayName() }}</span>
                         <svg class="w-4 h-4 text-slate-400 transition-transform" :class="openPemohon ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
                         </svg>
@@ -1216,16 +1224,16 @@
                 <div :class="openPemohon ? 'block' : 'hidden lg:block'" class="mt-3">
                     <div class="flex items-center gap-3">
                         <div class="w-10 h-10 rounded-full bg-blue-50 text-[#1E40AF] border border-blue-200/70 flex items-center justify-center text-sm font-bold shrink-0">
-                            {{ strtoupper(substr($ticket->requester->name, 0, 1)) }}
+                            {{ strtoupper(substr($ticket->requesterDisplayName(), 0, 1)) }}
                         </div>
                         <div class="min-w-0">
-                            <div class="text-sm font-semibold text-slate-900">{{ $ticket->requester->name }}</div>
-                            <div class="text-xs text-slate-500">{{ $ticket->requester->departmentRecord?->name ?? $ticket->requester->department ?? 'Belum ditentukan' }}</div>
+                            <div class="text-sm font-semibold text-slate-900">{{ $ticket->requesterDisplayName() }}</div>
+                            <div class="text-xs text-slate-500">{{ $ticket->requester?->departmentRecord?->name ?? $ticket->requester?->department ?? 'Belum ditentukan' }}</div>
                         </div>
                     </div>
                     <div class="mt-3 border-t border-slate-100 pt-3 text-xs">
                         <span class="block text-slate-500">Email kantor</span>
-                        <span class="mt-0.5 block break-all font-medium text-slate-700">{{ $ticket->requester->email }}</span>
+                        <span class="mt-0.5 block break-all font-medium text-slate-700">{{ $ticket->requester?->email ?? '—' }}</span>
                     </div>
                 </div>
             </section>
@@ -1366,8 +1374,8 @@
 
                 $officers = [
                     [
-                        'role' => 'Atasan Langsung',
-                        'officer' => $ticket->supervisor->name ?? 'Tidak ada',
+                        'role' => $ticket->supervisor?->isDivisionHead() ? 'Kabag Divisi' : 'Atasan Langsung',
+                        'officer' => $ticket->supervisorDisplayName(),
                         'is_unassigned' => false,
                         'state' => $stepBState,
                         'label' => $stepBLabel,
@@ -1399,12 +1407,22 @@
                 }
 
                 $officers[] = [
-                    'role' => 'Teknisi IT',
+                    'role' => $ticket->assignedTo?->divisionDisplayName() ?? 'Teknisi IT',
                     'officer' => $ticket->assignedTo?->name ?? 'Belum diambil',
                     'is_unassigned' => !$ticket->assignedTo,
                     'state' => $stepDState,
                     'label' => $stepDLabel,
                 ];
+
+                foreach ($ticket->collaborators->where('id', '!=', $ticket->assigned_to)->sortBy('name') as $technician) {
+                    $officers[] = [
+                        'role' => $technician->divisionDisplayName(),
+                        'officer' => $technician->name,
+                        'is_unassigned' => false,
+                        'state' => $stepDState,
+                        'label' => $stepDLabel,
+                    ];
+                }
             @endphp
 
             <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
@@ -1466,6 +1484,14 @@
 
             <!-- Card: Linimasa Waktu (Ringkas - Hanya Tahapan yang Sudah Tercatat) -->
             @php
+                $completedBy = null;
+                if ($ticket->work_completed_at) {
+                    $completionAudit = $ticket->auditLogs->sortByDesc('id')->firstWhere('action', 'IT_DEV_COMPLETE_WORK');
+                    $completedBy = $completionAudit?->actor?->name
+                        ?? $ticket->activityLogs->sortByDesc('id')->firstWhere('activity_type', 'work_completion')?->user?->name
+                        ?? 'Pelaksana belum tercatat';
+                }
+
                 $milestones = collect([
                     ['label' => 'Dibuat', 'time' => $ticket->created_at],
                     ['label' => 'Diajukan', 'time' => $ticket->submitted_at],
@@ -1476,7 +1502,7 @@
                     ['label' => 'Rapat Dijadwalkan', 'time' => $ticket->meeting_scheduled_at],
                     ['label' => 'Notulensi Disetujui', 'time' => $ticket->minutes_approved_at],
                     ['label' => 'Mulai Dikerjakan', 'time' => $ticket->work_started_at],
-                    ['label' => 'Pekerjaan Selesai', 'time' => $ticket->work_completed_at],
+                    ['label' => 'Pekerjaan Selesai', 'time' => $ticket->work_completed_at, 'actor' => $completedBy],
                     ['label' => 'Ditutup Resmi', 'time' => $ticket->closed_at],
                 ])->filter(fn ($ms) => ! is_null($ms['time']))->values();
             @endphp
@@ -1525,9 +1551,19 @@
                 </div>
                 <div id="ticket-milestones" x-show="openLinimasa" x-collapse style="display: none;" class="mt-3 divide-y divide-slate-100 border-t border-slate-100 pt-2 text-sm">
                     @foreach($milestones as $ms)
-                        <div class="py-2 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-2">
-                            <span class="text-slate-500">{{ $ms['label'] }}</span>
-                            <span class="font-medium text-slate-800 tabular-nums">{{ $ms['time']->format('d/m/Y H:i') }}</span>
+                        @php
+                            $milestoneTime = $ms['time']->copy()->timezone('Asia/Jakarta');
+                        @endphp
+                        <div class="py-2 first:pt-0 last:pb-0 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                            <div class="min-w-0">
+                                <span class="text-slate-500">{{ $ms['label'] }}</span>
+                                @if(isset($ms['actor']))
+                                    <span class="mt-0.5 block break-words text-xs font-medium text-slate-700">{{ $ms['actor'] }}</span>
+                                @endif
+                            </div>
+                            <time datetime="{{ $milestoneTime->toIso8601String() }}" class="ml-auto text-right font-medium text-slate-800 tabular-nums">
+                                {{ $milestoneTime->format('d/m/Y H:i') }} WIB
+                            </time>
                         </div>
                     @endforeach
                 </div>

@@ -37,8 +37,10 @@ class TicketStatusMail extends Mailable implements ShouldQueue
 
     public function envelope(): Envelope
     {
+        $appName = config('app.name');
+
         return new Envelope(
-            subject: "[NALA Helpdesk] {$this->ticket->ticket_number} — {$this->ticket->status}",
+            subject: "[{$appName}] {$this->ticket->ticket_number} — {$this->ticket->status}",
         );
     }
 

@@ -1,5 +1,7 @@
 <x-app-layout>
     @php
+        $viewMode = request('view') === 'gantt' ? 'gantt' : 'calendar';
+        $calendarQuery = array_merge(request()->query(), ['month' => $currentMonth->format('Y-m'), 'view' => $viewMode]);
         $prevMonth = $currentMonth->copy()->subMonth()->format('Y-m');
         $nextMonth = $currentMonth->copy()->addMonth()->format('Y-m');
         $thisMonth = now()->format('Y-m');
@@ -38,20 +40,17 @@
 
         $totalCount = $ganttTickets->count();
         $overdueCount = $ganttTickets->where('state', 'overdue')->count();
-        $inProgressCount = $ganttTickets->whereIn('state', ['in_progress', 'approval'])->count();
-        $completedCount = $ganttTickets->where('state', 'completed')->count();
-
         $canManageTimeline = auth()->user()->isItHead() || auth()->user()->isAdmin();
     @endphp
 
     <x-slot name="header">
         <div class="flex items-center justify-between gap-2 sm:gap-4 py-1">
             <div>
-                <h1 class="text-base sm:text-xl font-bold text-slate-900 tracking-tight truncate">Kalender &amp; Linimasa Pengerjaan</h1>
+                <h1 class="text-base sm:text-xl font-bold text-slate-900 tracking-tight">Kalender tiket</h1>
             </div>
             <div class="flex items-center gap-2 shrink-0">
                 <a href="{{ route('tickets.index') }}" class="btn-secondary text-xs py-1.5 px-3">
-                    &larr; Daftar Tiket
+                    Daftar tiket
                 </a>
             </div>
         </div>
@@ -59,7 +58,6 @@
 
     <div
         x-data="{
-            viewMode: 'gantt',
             editingTicket: {
                 number: '',
                 title: '',
@@ -74,30 +72,27 @@
         }"
         class="space-y-4 sm:space-y-5"
     >
-        <!-- Clean, Compact Single-Row Toolbar -->
-        <div class="bg-white rounded-xl border border-slate-200 p-3 sm:px-4 shadow-2xs flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-            <!-- Left: Month Switcher + Minimal Filters -->
-            <div class="flex flex-wrap items-center gap-2">
-                <!-- Month Switcher -->
-                <div class="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+        <div class="space-y-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-xs sm:px-4">
+            <div class="flex flex-wrap items-center justify-between gap-2.5">
+                <div class="flex min-w-0 items-center gap-1" aria-label="Pilih bulan">
                     <a
-                        href="{{ route('tickets.calendar', array_merge(request()->query(), ['month' => $prevMonth])) }}"
-                        class="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-white transition-colors"
-                        title="Bulan Sebelumnya"
+                        href="{{ route('tickets.calendar', array_merge($calendarQuery, ['month' => $prevMonth])) }}"
+                        class="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-blue-50 hover:text-[#1E40AF] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#1E40AF]"
+                        aria-label="Bulan sebelumnya"
                     >
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
                         </svg>
                     </a>
-                    <span class="px-3 text-xs font-bold text-slate-900 min-w-[120px] text-center">
+                    <span class="min-w-[8rem] text-center text-sm font-semibold text-slate-900">
                         {{ $monthTitle }}
                     </span>
                     <a
-                        href="{{ route('tickets.calendar', array_merge(request()->query(), ['month' => $nextMonth])) }}"
-                        class="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-white transition-colors"
-                        title="Bulan Berikutnya"
+                        href="{{ route('tickets.calendar', array_merge($calendarQuery, ['month' => $nextMonth])) }}"
+                        class="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-blue-50 hover:text-[#1E40AF] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#1E40AF]"
+                        aria-label="Bulan berikutnya"
                     >
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
                         </svg>
                     </a>
@@ -105,76 +100,56 @@
 
                 @if($currentMonth->format('Y-m') !== $thisMonth)
                     <a
-                        href="{{ route('tickets.calendar', array_merge(request()->query(), ['month' => $thisMonth])) }}"
-                        class="btn-secondary text-xs py-1.5 px-2.5"
+                        href="{{ route('tickets.calendar', array_merge($calendarQuery, ['month' => $thisMonth])) }}"
+                        class="inline-flex min-h-10 items-center rounded-lg px-2 text-xs font-semibold text-[#1E40AF] hover:bg-blue-50"
                     >
-                        Bulan Ini
+                        Bulan ini
                     </a>
                 @endif
 
-                <form method="GET" action="{{ route('tickets.calendar') }}" class="flex flex-wrap items-center gap-2">
-                    <input type="hidden" name="month" value="{{ $currentMonth->format('Y-m') }}">
-
-                    <select name="event_type" onchange="this.form.submit()" class="py-1.5 text-xs rounded-lg border-slate-200 focus:border-slate-400 focus:ring-0 bg-white text-slate-700">
-                        <option value="">Semua Tiket ({{ $totalCount }})</option>
-                        <option value="target" {{ request('event_type') === 'target' ? 'selected' : '' }}>Sudah Ada Target</option>
-                        <option value="overdue" {{ request('event_type') === 'overdue' ? 'selected' : '' }}>Melewati Target ({{ $overdueCount }})</option>
-                    </select>
-
-                    @if($canManageTimeline)
-                        <select name="assigned_to" onchange="this.form.submit()" class="py-1.5 text-xs rounded-lg border-slate-200 focus:border-slate-400 focus:ring-0 bg-white text-slate-700">
-                            <option value="">Semua Teknisi</option>
-                            @foreach($itDevelopers as $dev)
-                                <option value="{{ $dev->id }}" {{ (string) request('assigned_to') === (string) $dev->id ? 'selected' : '' }}>
-                                    {{ $dev->name }}
-                                </option>
-                            @endforeach
-                        </select>
-                    @endif
-
-                    @if(request()->filled('event_type') || request()->filled('assigned_to') || request()->filled('category'))
-                        <a href="{{ route('tickets.calendar', ['month' => $currentMonth->format('Y-m')]) }}" class="text-xs text-slate-500 hover:text-slate-900 px-2 py-1">
-                            Reset
+                <nav aria-label="Tampilan jadwal" class="inline-flex items-center gap-0.5 rounded-xl bg-slate-100 p-1">
+                    @foreach(['calendar' => 'Kalender', 'gantt' => 'Linimasa'] as $mode => $label)
+                        <a href="{{ route('tickets.calendar', array_merge($calendarQuery, ['view' => $mode])) }}" @if($viewMode === $mode) aria-current="page" @endif class="inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#1E40AF] {{ $viewMode === $mode ? 'bg-white text-[#1E40AF] shadow-xs' : 'text-slate-600 hover:text-slate-900' }}">
+                            {{ $label }}
                         </a>
-                    @endif
-                </form>
+                    @endforeach
+                </nav>
             </div>
 
-            <!-- Right: Inline Summary + View Switcher -->
-            <div class="flex items-center justify-between lg:justify-end gap-4">
-                <div class="hidden xl:flex items-center gap-3 text-xs text-slate-500">
-                    <span><strong class="text-slate-900">{{ $inProgressCount }}</strong> aktif</span>
-                    <span class="text-slate-300">&bull;</span>
-                    <span><strong class="text-slate-900">{{ $completedCount }}</strong> selesai</span>
-                    @if($overdueCount > 0)
-                        <span class="text-slate-300">&bull;</span>
-                        <span class="text-rose-600 font-semibold">{{ $overdueCount }} terlambat</span>
-                    @endif
-                </div>
+            <form method="GET" action="{{ route('tickets.calendar') }}" class="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5">
+                <input type="hidden" name="month" value="{{ $currentMonth->format('Y-m') }}">
+                <input type="hidden" name="view" value="{{ $viewMode }}">
+                @if(request()->filled('category'))
+                    <input type="hidden" name="category" value="{{ request('category') }}">
+                @endif
 
-                <div class="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200/80 shrink-0">
-                    <button
-                        type="button"
-                        @click="viewMode = 'gantt'"
-                        :class="viewMode === 'gantt' ? 'bg-white text-slate-900 font-semibold shadow-2xs' : 'text-slate-500 hover:text-slate-800 font-medium'"
-                        class="px-3 py-1 rounded-md text-xs transition-all cursor-pointer"
-                    >
-                        Linimasa
-                    </button>
-                    <button
-                        type="button"
-                        @click="viewMode = 'calendar'"
-                        :class="viewMode === 'calendar' ? 'bg-white text-slate-900 font-semibold shadow-2xs' : 'text-slate-500 hover:text-slate-800 font-medium'"
-                        class="px-3 py-1 rounded-md text-xs transition-all cursor-pointer"
-                    >
-                        Kalender
-                    </button>
-                </div>
-            </div>
+                <select name="event_type" aria-label="Filter jadwal tiket" onchange="this.form.submit()" class="min-h-10 max-w-full rounded-lg border-slate-200 bg-white py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:ring-blue-500">
+                    <option value="">Semua Tiket ({{ $totalCount }})</option>
+                    <option value="target" {{ request('event_type') === 'target' ? 'selected' : '' }}>Sudah Ada Target</option>
+                    <option value="overdue" {{ request('event_type') === 'overdue' ? 'selected' : '' }}>Melewati Target ({{ $overdueCount }})</option>
+                </select>
+
+                @if($canManageTimeline)
+                    <select name="assigned_to" aria-label="Filter teknisi" onchange="this.form.submit()" class="min-h-10 max-w-full rounded-lg border-slate-200 bg-white py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:ring-blue-500">
+                        <option value="">Semua Teknisi</option>
+                        @foreach($itDevelopers as $dev)
+                            <option value="{{ $dev->id }}" {{ (string) request('assigned_to') === (string) $dev->id ? 'selected' : '' }}>
+                                {{ $dev->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                @endif
+
+                @if(request()->filled('event_type') || request()->filled('assigned_to') || request()->filled('category'))
+                    <a href="{{ route('tickets.calendar', ['month' => $currentMonth->format('Y-m'), 'view' => $viewMode]) }}" class="inline-flex min-h-10 items-center px-2 text-xs font-medium text-[#1E40AF] hover:underline">
+                        Reset
+                    </a>
+                @endif
+            </form>
         </div>
 
-        <!-- VIEW 1: SIMPLE & CLEAN GANTT TIMELINE -->
-        <div x-show="viewMode === 'gantt'" class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+        @if($viewMode === 'gantt')
+        <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
             @if($ganttTickets->isEmpty())
                 <div class="py-14 px-4 text-center">
                     <p class="text-sm font-semibold text-slate-700">Belum ada tiket pada periode {{ $monthTitle }}</p>
@@ -352,61 +327,87 @@
             @endif
         </div>
 
-        <!-- VIEW 2: CLEAN MONTHLY CALENDAR GRID -->
-        <div x-show="viewMode === 'calendar'" style="display: none;">
-            <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-                <!-- Day Headers -->
-                <div class="grid grid-cols-7 bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] font-semibold uppercase tracking-wider text-center divide-x divide-slate-200">
-                    <div class="py-2">Sen</div>
-                    <div class="py-2">Sel</div>
-                    <div class="py-2">Rab</div>
-                    <div class="py-2">Kam</div>
-                    <div class="py-2">Jum</div>
-                    <div class="py-2 text-slate-400">Sab</div>
-                    <div class="py-2 text-slate-400">Min</div>
-                </div>
+        @else
+            @php
+                $scheduledDates = array_keys($eventsByDate);
+                $selectedDate = $currentMonth->isCurrentMonth()
+                    ? now()->toDateString()
+                    : ($scheduledDates ? min($scheduledDates) : $startOfMonth->toDateString());
+                $selectedLabel = \Carbon\Carbon::parse($selectedDate)->locale('id')->translatedFormat('l, j F Y');
+            @endphp
 
-                <!-- Calendar Cells -->
-                <div class="grid grid-cols-7 divide-x divide-y divide-slate-200">
-                    @foreach($calendarDays as $day)
-                        @php
-                            $dateKey = $day->format('Y-m-d');
-                            $isCurrentMonth = $day->month === $currentMonth->month;
-                            $isToday = $day->isToday();
-                            $dayEvents = $eventsByDate[$dateKey] ?? [];
-                        @endphp
-                        <div class="min-h-[105px] p-2 {{ $isCurrentMonth ? 'bg-white' : 'bg-slate-50/50 text-slate-400' }}">
-                            <div class="flex items-center justify-between mb-1.5">
-                                <span class="text-xs font-semibold tabular-nums {{ $isToday ? 'w-5 h-5 rounded-full bg-slate-900 text-white flex items-center justify-center text-[11px]' : ($isCurrentMonth ? 'text-slate-700' : 'text-slate-400') }}">
-                                    {{ $day->format('j') }}
-                                </span>
-                            </div>
+            <div x-data="{ selectedDate: @js($selectedDate), selectedLabel: @js($selectedLabel), scheduledDates: @js($scheduledDates) }"
+                class="grid items-start gap-3 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+                <section aria-label="Kalender {{ $monthTitle }}" class="overflow-hidden rounded-xl border border-slate-200 bg-white p-2 shadow-xs sm:p-3">
+                    <div class="grid grid-cols-7 border-b border-slate-100 pb-1 text-center text-[11px] font-semibold text-slate-500" aria-hidden="true">
+                        @foreach([1, 2, 3, 4, 5, 6, 0] as $dayNumber)
+                            <span class="py-2">{{ $dayShortNames[$dayNumber] }}</span>
+                        @endforeach
+                    </div>
 
-                            <div class="space-y-1">
-                                @foreach($dayEvents as $ev)
-                                    @php
-                                        $t = $ev['ticket'];
-                                        $leftBorder = match($ev['state']) {
-                                            'overdue'   => 'border-l-rose-500',
-                                            'completed' => 'border-l-slate-400',
-                                            default     => 'border-l-[#1E40AF]',
-                                        };
-                                    @endphp
-                                    <a
-                                        href="{{ route('tickets.show', $t) }}"
-                                        class="block px-2 py-1 rounded border border-slate-200 border-l-2 {{ $leftBorder }} bg-slate-50/70 hover:bg-slate-100 text-[11px] leading-tight transition-colors"
-                                        title="{{ $t->ticket_number }} - {{ $t->title }} ({{ $ev['badge'] }})"
-                                    >
-                                        <div class="font-medium text-slate-800 truncate">{{ $t->title }}</div>
-                                        <div class="text-[10px] text-slate-400 truncate mt-0.5 tabular-nums">{{ $ev['badge'] }}</div>
+                    <div class="mt-1 grid grid-cols-7 gap-px">
+                        @foreach($calendarDays as $day)
+                            @php
+                                $dateKey = $day->toDateString();
+                                $isToday = $day->isToday();
+                                $dayEvents = $eventsByDate[$dateKey] ?? [];
+                                $hasOverdue = in_array('overdue', array_column($dayEvents, 'state'), true);
+                                $dayLabel = $day->locale('id')->translatedFormat('l, j F Y');
+                            @endphp
+
+                            @if($day->month !== $currentMonth->month)
+                                <span class="flex min-h-11 items-center justify-center text-xs text-slate-400 tabular-nums sm:min-h-12" aria-hidden="true">{{ $day->day }}</span>
+                            @else
+                                <button
+                                    type="button"
+                                    aria-label="{{ $dayLabel }}{{ $dayEvents ? ', '.count($dayEvents).' agenda' : '' }}"
+                                    @if($isToday) aria-current="date" @endif
+                                    aria-pressed="{{ $dateKey === $selectedDate ? 'true' : 'false' }}"
+                                    :aria-pressed="selectedDate === @js($dateKey)"
+                                    @click="selectedDate = @js($dateKey); selectedLabel = @js($dayLabel)"
+                                    class="relative flex min-h-11 w-full items-center justify-center rounded-lg text-sm font-medium text-slate-700 tabular-nums transition-colors hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#1E40AF] aria-pressed:bg-blue-50 aria-pressed:font-semibold aria-pressed:text-[#1E40AF] sm:min-h-12"
+                                >
+                                    <span @class(['flex size-7 items-center justify-center rounded-full', 'bg-[#1E40AF] font-semibold text-white' => $isToday])>{{ $day->day }}</span>
+                                    @if($dayEvents)
+                                        <span class="absolute bottom-1 left-1/2 size-1 -translate-x-1/2 rounded-full {{ $hasOverdue ? 'bg-rose-600' : 'bg-[#1E40AF]' }}" aria-hidden="true"></span>
+                                    @endif
+                                </button>
+                            @endif
+                        @endforeach
+                    </div>
+                </section>
+
+                <section aria-labelledby="calendar-agenda-title" class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+                    <div class="border-b border-slate-100 px-3.5 py-3 sm:px-4">
+                        <h2 id="calendar-agenda-title" class="text-sm font-semibold text-slate-900">Agenda</h2>
+                        <p class="mt-0.5 text-xs text-slate-500" aria-live="polite" x-text="selectedLabel">{{ $selectedLabel }}</p>
+                    </div>
+                    <p x-show="!scheduledDates.includes(selectedDate)" @if(isset($eventsByDate[$selectedDate])) style="display: none;" @endif class="px-3.5 py-4 text-sm text-slate-600 sm:px-4">Tidak ada agenda pada tanggal ini.</p>
+
+                    @foreach($eventsByDate as $dateKey => $dayEvents)
+                        <ul x-show="selectedDate === @js($dateKey)" @if($dateKey !== $selectedDate) style="display: none;" @endif class="divide-y divide-slate-100">
+                            @foreach($dayEvents as $event)
+                                <li>
+                                    <a href="{{ route('tickets.show', $event['ticket']) }}" class="group flex min-h-12 items-center gap-2.5 px-3.5 py-2.5 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#1E40AF] sm:px-4">
+                                        <span class="size-1.5 shrink-0 rounded-full {{ $event['state'] === 'overdue' ? 'bg-rose-600' : 'bg-[#1E40AF]' }}" aria-hidden="true"></span>
+                                        <span class="min-w-0 flex-1">
+                                            <span class="block truncate text-sm font-medium text-slate-900" title="{{ $event['ticket']->title }}">{{ $event['ticket']->title }}</span>
+                                            <span class="flex flex-wrap gap-x-2 text-[11px] leading-snug text-slate-500">
+                                                <span class="tabular-nums">{{ $event['ticket']->ticket_number }}</span>
+                                                <span class="{{ $event['state'] === 'overdue' ? 'font-medium text-rose-700' : '' }}">{{ $event['state'] === 'overdue' ? 'Melewati target' : $event['badge'] }}</span>
+                                            </span>
+                                        </span>
+                                        <svg class="size-3.5 shrink-0 text-slate-400 group-hover:text-[#1E40AF]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m9 5 7 7-7 7" />
+                                        </svg>
                                     </a>
-                                @endforeach
-                            </div>
-                        </div>
+                                </li>
+                            @endforeach
+                        </ul>
                     @endforeach
-                </div>
+                </section>
             </div>
-        </div>
+        @endif
 
         <!-- Quick Modal for Kabag IT / Admin to Set Target Timeline & Technician directly from Calendar -->
         @if($canManageTimeline)

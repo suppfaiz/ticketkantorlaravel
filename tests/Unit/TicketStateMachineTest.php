@@ -6,6 +6,7 @@ use App\Models\Department;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Services\AuditTrailService;
+use App\Services\DivisionLoaApprover;
 use App\Services\TicketService;
 use App\Services\TicketStateMachine;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -29,7 +30,7 @@ class TicketStateMachineTest extends TestCase
 
         $auditService = new AuditTrailService();
         $this->stateMachine = new TicketStateMachine($auditService);
-        $this->ticketService = new TicketService($auditService, $this->stateMachine);
+        $this->ticketService = new TicketService($auditService, $this->stateMachine, new DivisionLoaApprover);
 
         $dept = Department::create(['name' => 'Finance', 'code' => 'FIN']);
 

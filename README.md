@@ -1,6 +1,6 @@
-# NALA IT Helpdesk
+# Ticketing
 
-NALA IT Helpdesk adalah aplikasi internal untuk mengelola permohonan layanan dan perubahan sistem IT dari pengajuan, persetujuan berjenjang, pelaksanaan pekerjaan, sampai verifikasi dan penutupan tiket.
+Ticketing adalah aplikasi internal untuk mengelola permohonan layanan dan perubahan sistem IT dari pengajuan, persetujuan berjenjang, pelaksanaan pekerjaan, sampai verifikasi dan penutupan tiket.
 
 > **Status proyek:** refactor inti untuk mode lokal dan cPanel telah diterapkan. Deployment tetap harus melewati staging, UAT, serta checklist pada bagian [Kesiapan production](#kesiapan-production).
 
@@ -141,11 +141,31 @@ Driver yang tersedia:
 - `local`: akun, password, dan approval LOA diproses di aplikasi Helpdesk.
 - `mock`: untuk development/testing saja.
 - `api` atau `enterprise`: memakai API eksternal.
+- `office` (hanya SSO): `POST` Login API, lalu `GET` User Info memakai `datas.id_user` dan header Authorization khusus. Akun baru dibuat sebagai pemohon; akun yang sudah terhubung melalui `users.sso_id` mempertahankan role Helpdesk.
 
 Driver dipilih secara eksplisit. Driver tidak dikenal menghasilkan error dan driver mock ditolak pada environment production.
 
 Rancangan perpindahan local-to-API dijelaskan di [Dokumentasi Integrasi](docs/INTEGRATION.md).
-Dokumen yang dapat diberikan kepada tim pembuat API eksternal tersedia di [Kontrak API Eksternal](docs/KONTRAK_API_EKSTERNAL.md).
+Untuk rencana terbaru, login memakai API kantor dan penentuan approver nantinya memakai LOA; kirim [Spesifikasi API Login dan Penentuan Approver](docs/SPESIFIKASI_API_LOGIN_DAN_PENENTU_APPROVER.md) kepada tim aplikasi eksternal. [Kontrak API Eksternal](docs/KONTRAK_API_EKSTERNAL.md) mencatat adapter lama sebagai referensi teknis.
+
+Respons setiap panggilan API eksternal dicatat dalam tabel `external_api_logs` setelah data rahasia disaring. Lihat [rekaman panggilan API eksternal](docs/EXTERNAL_API_AUDIT.md).
+
+Untuk menguji login kantor di lokal, isi `.env` dengan `SSO_DRIVER=office`, `SSO_LOGIN_URL` sebagai URL lengkap endpoint login, dan `SSO_USER_INFO_URL` sebagai template URL yang mengandung `{id_user}`. Jalankan `php artisan optimize:clear`. Biarkan `LOA_DRIVER=local` selama yang diuji baru alur login. Pada production, kedua URL SSO wajib HTTPS. Jika User Info memakai header tetap, `SSO_HS256_SECRET` wajib tersedia di production untuk memverifikasi JWT secara lokal.
+
+Contoh konfigurasi untuk endpoint lokal yang diberikan. API User Info memang memakai akhiran `/""`; pada URL konfigurasi tanda petiknya ditulis sebagai `%22%22`:
+
+```env
+SSO_DRIVER=office
+SSO_LOGIN_URL=http://sso-dev.kantor.example:8000/api/v3/auth/login
+SSO_LOGIN_AUTHORIZATION=<kunci-rahasia-login-api>
+SSO_USER_INFO_URL=http://sso-dev.kantor.example:8000/api/v3/user/info/{id_user}/%22%22
+SSO_USER_INFO_AUTHORIZATION=<header-user-info-development>
+SSO_USER_INFO_AUTH_SCHEME=raw
+LOA_DRIVER=local
+```
+
+Mode `office` hanya mengambil `IDUser`, `UserName`, `IDEncrypt`, `NamaUser`, `Email`, dan `DeletedAt` dari User Info. Field `Password` pada respons API diabaikan. Pengguna baru memperoleh role `requester`; role akun Helpdesk yang sudah terhubung tetap dipertahankan.
+`SSO_LOGIN_AUTHORIZATION` dikirim hanya saat POST login; `SSO_USER_INFO_AUTHORIZATION` dikirim hanya saat GET User Info. Simpan nilai sebenarnya hanya di `.env` server. Jika `SSO_USER_INFO_AUTHORIZATION` kosong, Helpdesk mengirim token login ke User Info sesuai `SSO_USER_INFO_AUTH_SCHEME`.
 
 ## Endpoint API
 
@@ -212,6 +232,7 @@ docs/                      Dokumentasi operasional dan integrasi
 - [Bahan presentasi untuk pimpinan](presentation.md)
 - [Panduan deployment cPanel](docs/DEPLOYMENT_CPANEL.md)
 - [Rancangan integrasi SSO dan LOA](docs/INTEGRATION.md)
+- [Handoff API Login dan LOA untuk tim aplikasi kantor](docs/HANDOFF_API_LOGIN_LOA.md)
 - [Kontrak API untuk tim aplikasi eksternal](docs/KONTRAK_API_EKSTERNAL.md)
 - [Desain antarmuka](DESIGN.md)
 - [Spesifikasi fitur](specs/)

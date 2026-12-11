@@ -83,7 +83,11 @@
                     <div class="p-4 sm:px-5">
                         <div class="flex items-start justify-between gap-3">
                             <div class="min-w-0">
-                                <p class="text-sm font-semibold text-slate-900">{{ $delegation->delegator->name }} → {{ $delegation->delegate->name }}</p>
+                                <p class="text-sm font-semibold text-slate-900">
+                                    {{ $delegation->delegator?->name ?? "Pejabat asal tidak tersedia (ID {$delegation->delegator_id})" }}
+                                    →
+                                    {{ $delegation->delegate?->name ?? "Penerima tidak tersedia (ID {$delegation->delegate_id})" }}
+                                </p>
                                 <p class="mt-1 text-xs text-slate-500">{{ $delegation->starts_at->format('d M Y H:i') }} – {{ $delegation->ends_at->format('d M Y H:i') }}</p>
                                 <p class="mt-1 text-xs text-slate-600">{{ $delegation->reason }} &bull; {{ $delegation->scope }}</p>
                             </div>

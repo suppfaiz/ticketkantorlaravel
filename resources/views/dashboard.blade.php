@@ -20,7 +20,7 @@
             <a href="{{ route('tickets.index') }}" class="btn-primary text-xs">
                 Lihat Daftar Tiket
             </a>
-            @if(auth()->user()->isRequester() || auth()->user()->isAdmin())
+            @if(auth()->user()->isRequester() || auth()->user()->isSupervisor() || auth()->user()->isAdmin())
                 <a href="{{ route('tickets.create') }}" class="btn-secondary text-xs">
                     Buat Tiket Baru
                 </a>

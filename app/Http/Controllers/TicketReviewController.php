@@ -24,7 +24,7 @@ class TicketReviewController extends Controller
 
     public function accept(ReviewAcceptRequest $request, Ticket $ticket): RedirectResponse
     {
-        $feedback = $request->input('feedback') ?? 'Pekerjaan disetujui oleh Pemohon.';
+        $feedback = $request->input('feedback') ?? TicketReview::DEFAULT_ACCEPT_FEEDBACK;
         $rating = $request->input('rating');
 
         $this->recordReview($ticket, $request->user(), TicketReview::DECISION_ACCEPT, $feedback, $rating);
@@ -48,7 +48,7 @@ class TicketReviewController extends Controller
         $action = strtolower($request->input('action'));
 
         if ($action === 'accept') {
-            $feedback = $request->input('feedback') ?? 'Pekerjaan disetujui oleh Pemohon.';
+            $feedback = $request->input('feedback') ?? TicketReview::DEFAULT_ACCEPT_FEEDBACK;
             $rating = $request->input('rating', 5);
 
             $this->recordReview($ticket, $request->user(), TicketReview::DECISION_ACCEPT, $feedback, $rating);

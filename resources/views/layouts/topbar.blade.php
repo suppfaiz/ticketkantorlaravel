@@ -14,16 +14,16 @@
         showApps: false,
         showSopModal: false
     }"
-    class="min-h-16 py-2.5 bg-white max-sm:bg-gradient-to-r max-sm:from-[#1E40AF] max-sm:via-[#1E3A8A] max-sm:to-[#172554] border-b border-slate-200/80 max-sm:border-0 px-4 sm:px-6 lg:px-8 flex items-center justify-between sticky top-0 z-30 shadow-2xs max-sm:shadow-md w-full"
+    class="min-h-16 py-2.5 bg-white max-sm:bg-gradient-to-r max-sm:from-[#1E40AF] max-sm:via-[#1E3A8A] max-sm:to-[#172554] border-b border-slate-200/80 max-sm:border-0 px-4 sm:px-6 lg:px-8 flex items-center justify-between sticky top-0 z-30 shadow-2xs w-full"
 >
     <div class="w-full flex items-center justify-between gap-3 sm:gap-4">
-    <!-- Left Section: Mobile NALA Emblem + Page Header Title -->
+    <!-- Left Section: Mobile Brand Mark + Page Header Title -->
     <div class="flex items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
-        <a href="{{ route('dashboard') }}" class="sm:hidden w-8 h-8 rounded-xl bg-white/15 backdrop-blur-xs ring-1 ring-white/25 flex items-center justify-center shrink-0">
-            <img src="{{ asset('images/logo-nala-icon-white.png') }}" alt="NALA" class="w-5 h-5 object-contain">
+        <a href="{{ route('dashboard') }}" aria-label="Beranda {{ config('app.name') }}" class="sm:hidden w-8 h-8 rounded-xl bg-white/15 backdrop-blur-xs ring-1 ring-white/25 flex items-center justify-center shrink-0 font-bold text-white">
+            <span aria-hidden="true">T</span>
         </a>
         @if(!empty($header))
-            <div class="flex-1 min-w-0 [&_h1]:max-sm:!text-white [&_p]:max-sm:!text-blue-100 [&_a.btn-secondary]:max-sm:!bg-white/15 [&_a.btn-secondary]:max-sm:!text-white [&_a.btn-secondary]:max-sm:!border-white/25 [&_a.btn-secondary_svg]:max-sm:!text-white">
+            <div class="flex-1 min-w-0 [&_h1]:max-sm:!text-white [&_p]:max-sm:!text-slate-200 [&_a.btn-secondary]:max-sm:!bg-white/15 [&_a.btn-secondary]:max-sm:!text-white [&_a.btn-secondary]:max-sm:!border-white/25 [&_a.btn-secondary_svg]:max-sm:!text-white">
                 {{ $header }}
             </div>
         @endif
@@ -47,7 +47,7 @@
                 <span data-ajax-poll="topbar-notif-dot">
                     <span id="topbar-notif-count" class="sr-only">{{ $notifCount }} notifikasi belum dibaca</span>
                     @if($notifCount > 0)
-                        <span class="absolute -right-1.5 -top-1.5 flex min-h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white tabular-nums ring-2 ring-white" aria-hidden="true">{{ $notifCount > 99 ? '99+' : $notifCount }}</span>
+                        <span class="absolute -right-1.5 -top-1.5 flex min-h-4 min-w-4 items-center justify-center rounded-full bg-[#1E40AF] px-1 text-[10px] font-bold leading-none text-white tabular-nums ring-2 ring-white" aria-hidden="true">{{ $notifCount > 99 ? '99+' : $notifCount }}</span>
                     @endif
                 </span>
             </button>
@@ -77,7 +77,7 @@
                     @forelse($notifications as $item)
                         <form method="POST" action="{{ route('notifications.read', $item) }}">
                             @csrf
-                            <button type="submit" class="block w-full border-l-4 px-4 py-3 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#1E40AF] {{ $item->read_at ? 'border-transparent bg-white hover:bg-slate-50' : 'border-[#1E40AF] bg-blue-100/70 hover:bg-blue-100' }}" aria-label="{{ $item->read_at ? 'Buka lagi' : 'Buka dan tandai dibaca' }}: {{ $item->data['title'] ?? 'Pembaruan tiket' }}">
+                            <button type="submit" class="block w-full border-l-4 px-4 py-3 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#1E40AF] {{ $item->read_at ? 'border-transparent bg-white hover:bg-slate-50' : 'border-[#1E40AF] bg-blue-50 hover:bg-blue-100' }}" aria-label="{{ $item->read_at ? 'Buka lagi' : 'Buka dan tandai dibaca' }}: {{ $item->data['title'] ?? 'Pembaruan tiket' }}">
                                 <span class="flex items-center justify-between gap-3">
                                     <span class="min-w-0 truncate text-xs {{ $item->read_at ? 'font-medium text-slate-700' : 'font-bold text-slate-950' }}">
                                         {{ $item->data['title'] ?? 'Pembaruan tiket' }}
@@ -103,13 +103,13 @@
             <x-slot name="trigger">
                 <button class="inline-flex items-center gap-2 py-1 px-1.5 rounded-xl max-sm:bg-white/15 max-sm:ring-1 max-sm:ring-white/25 hover:bg-slate-50 max-sm:hover:bg-white/20 transition-colors focus:outline-none cursor-pointer">
                     <!-- Circular User Avatar with Initial -->
-                    <div class="w-8 h-8 max-sm:w-7 max-sm:h-7 rounded-full bg-gradient-to-tr from-[#1E40AF] to-[#2563EB] max-sm:from-white max-sm:to-blue-50 text-white max-sm:text-[#1E40AF] flex items-center justify-center font-bold text-xs shadow-xs ring-2 ring-white max-sm:ring-0">
+                    <div class="w-8 h-8 max-sm:w-7 max-sm:h-7 rounded-full bg-[#1E40AF] max-sm:bg-white text-white max-sm:text-[#1E40AF] flex items-center justify-center font-bold text-xs">
                         {{ strtoupper(substr(Auth::user()->name, 0, 1)) }}
                     </div>
                     <span class="font-bold text-slate-800 text-xs hidden sm:inline max-w-[120px] truncate">
                         {{ Auth::user()->name }}
                     </span>
-                    <svg class="w-3.5 h-3.5 text-slate-400 max-sm:text-blue-100" fill="currentColor" viewBox="0 0 20 20">
+                    <svg class="w-3.5 h-3.5 text-slate-400 max-sm:text-slate-200" fill="currentColor" viewBox="0 0 20 20">
                         <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
                     </svg>
                 </button>
@@ -151,9 +151,9 @@
                     <x-dropdown-link
                         :href="route('logout')"
                         onclick="event.preventDefault(); this.closest('form').submit();"
-                        class="flex items-center gap-2 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                        class="flex items-center gap-2 text-xs text-slate-700 hover:text-slate-900 hover:bg-slate-50"
                     >
-                        <svg class="w-4 h-4 text-rose-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
                         </svg>
                         {{ __('Keluar') }}
@@ -193,7 +193,7 @@
                             </svg>
                         </div>
                         <div>
-                            <h3 class="text-base font-bold text-slate-900">Panduan Alur Kerja NALA (SOP)</h3>
+                            <h3 class="text-base font-bold text-slate-900">Panduan Alur Kerja (SOP)</h3>
                             <p class="text-xs text-slate-500">Standar Operasional Prosedur Layanan IT Terpadu</p>
                         </div>
                     </div>
@@ -240,7 +240,7 @@
                         <span class="w-6 h-6 rounded-full bg-[#2DCE89] text-white flex items-center justify-center font-bold text-xs shrink-0">D</span>
                         <div>
                             <h4 class="font-bold text-slate-900">Tahap D: Pengerjaan Tim IT Developer</h4>
-                            <p class="text-slate-600 mt-0.5 leading-relaxed">Teknisi mengambil tiket dari pool terbuka secara atomic (perlindungan konkurensi database), mencatat log aktivitas berkala, dan menyerahkan pekerjaan selesai.</p>
+                            <p class="text-slate-600 mt-0.5 leading-relaxed">Teknisi membuka detail tiket dari antrean, mengambil tiket, mencatat progres, lalu mengirim hasil ke pemohon.</p>
                         </div>
                     </div>
 

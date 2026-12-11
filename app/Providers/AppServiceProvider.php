@@ -10,6 +10,7 @@ use App\Services\LocalLoaService;
 use App\Services\LocalSsoService;
 use App\Services\MockLoaService;
 use App\Services\MockSsoService;
+use App\Services\OfficeSsoService;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
@@ -25,6 +26,7 @@ class AppServiceProvider extends ServiceProvider
             return match (config('services.sso.driver')) {
                 'local' => new LocalSsoService,
                 'api', 'enterprise' => new EnterpriseSsoService,
+                'office' => new OfficeSsoService,
                 'mock' => new MockSsoService,
                 default => throw new \InvalidArgumentException('SSO_DRIVER tidak valid.'),
             };
@@ -48,7 +50,7 @@ class AppServiceProvider extends ServiceProvider
         $ssoDriver = (string) config('services.sso.driver');
         $loaDriver = (string) config('services.loa.driver');
 
-        if (! in_array($ssoDriver, ['local', 'api', 'enterprise', 'mock'], true)) {
+        if (! in_array($ssoDriver, ['local', 'api', 'enterprise', 'office', 'mock'], true)) {
             throw new \RuntimeException("SSO_DRIVER '{$ssoDriver}' tidak didukung.");
         }
 
@@ -69,8 +71,21 @@ class AppServiceProvider extends ServiceProvider
                 }
             }
 
+            if ($ssoDriver === 'office') {
+                foreach (['login_url', 'user_info_url'] as $key) {
+                    if (blank(config("services.sso.{$key}"))) {
+                        throw new \RuntimeException("Konfigurasi SSO {$key} wajib diisi untuk driver office.");
+                    }
+                }
+
+                if (filled(config('services.sso.user_info_authorization'))
+                    && blank(config('services.sso.hs256_secret'))) {
+                    throw new \RuntimeException('SSO_HS256_SECRET wajib diisi di production saat User Info memakai header Authorization tetap.');
+                }
+            }
+
             if (in_array($loaDriver, ['api', 'enterprise'], true)) {
-                foreach (['api_url', 'api_key', 'webhook_secret'] as $key) {
+                foreach (['api_url', 'api_key'] as $key) {
                     if (blank(config("services.loa.{$key}"))) {
                         throw new \RuntimeException("Konfigurasi LOA {$key} wajib diisi untuk driver API.");
                     }

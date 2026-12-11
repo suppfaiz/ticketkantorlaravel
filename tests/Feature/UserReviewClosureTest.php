@@ -88,8 +88,14 @@ class UserReviewClosureTest extends TestCase
             'work_completed_at' => now(),
         ]);
 
+        $ticket->activityLogs()->create([
+            'user_id' => $this->developer->id,
+            'activity_type' => 'work_completion',
+            'content' => 'Perbaikan sudah dikirim.',
+            'created_at' => $ticket->work_completed_at,
+        ]);
         $response = $this->actingAs($this->requester)->post(route('tickets.reviews.accept', $ticket), [
-            'rating' => 5,
+            'rating' => 4,
             'feedback' => 'Hasil cetak sudah sangat rapi dan sesuai kebutuhan.',
         ]);
 
@@ -103,7 +109,7 @@ class UserReviewClosureTest extends TestCase
             'ticket_id' => $ticket->id,
             'reviewer_id' => $this->requester->id,
             'decision' => TicketReview::DECISION_ACCEPT,
-            'rating' => 5,
+            'rating' => 4,
         ]);
 
         $this->assertDatabaseHas('ticket_audit_logs', [
@@ -112,6 +118,17 @@ class UserReviewClosureTest extends TestCase
             'action' => 'USER_REVIEW_ACCEPT',
             'to_status' => Ticket::STATUS_COMPLETED,
         ]);
+
+        $this->actingAs($this->developer)->get(route('tickets.show', $ticket))
+            ->assertOk()
+            ->assertSee('aria-label="4 dari 5 bintang"', false)
+            ->assertSee('width: 80%', false)
+            ->assertDontSee('Rating 4/5')
+            ->assertSeeTextInOrder([
+                'Aktivitas terakhir', 'Hasil Pekerjaan Disetujui', '★★★★★',
+                $this->requester->name, 'Hasil cetak sudah sangat rapi dan sesuai kebutuhan.',
+                'Lihat 1 aktivitas sebelumnya', 'Hasil Dikirim ke Pemohon',
+            ]);
     }
 
     public function test_requester_can_request_revision_and_developer_remains_assigned(): void
@@ -129,8 +146,17 @@ class UserReviewClosureTest extends TestCase
             'work_completed_at' => now(),
         ]);
 
+        $collaborator = User::factory()->create(['role' => User::ROLE_IT_DEVELOPER]);
+        $ticket->collaborators()->attach($collaborator->id);
+        $ticket->reviews()->create([
+            'reviewer_id' => $this->requester->id,
+            'decision' => TicketReview::DECISION_REVISE,
+            'feedback' => 'Catatan lama dari putaran sebelumnya.',
+            'created_at' => now()->subDay(),
+        ]);
+        $feedback = "Filter tanggal akhir masih belum mengikutsertakan jam 23:59:59.\nMohon uji juga akhir bulan.";
         $response = $this->actingAs($this->requester)->post(route('tickets.reviews.revise', $ticket), [
-            'feedback' => 'Filter tanggal akhir masih belum mengikutsertakan jam 23:59:59.',
+            'feedback' => $feedback,
         ]);
 
         $response->assertRedirect(route('tickets.show', $ticket));
@@ -145,6 +171,7 @@ class UserReviewClosureTest extends TestCase
             'ticket_id' => $ticket->id,
             'reviewer_id' => $this->requester->id,
             'decision' => TicketReview::DECISION_REVISE,
+            'feedback' => $feedback,
         ]);
 
         $this->assertDatabaseHas('ticket_audit_logs', [
@@ -153,6 +180,12 @@ class UserReviewClosureTest extends TestCase
             'action' => 'USER_REVIEW_REQUEST_REVISION',
             'to_status' => Ticket::STATUS_REVISION_WORK,
         ]);
+
+        foreach ([$this->developer, $collaborator] as $technician) {
+            $this->actingAs($technician)->get(route('tickets.show', $ticket))
+                ->assertOk()
+                ->assertSeeTextInOrder(['Sedang direvisi', 'Catatan revisi pemohon', $feedback, 'Serahkan hasil pekerjaan']);
+        }
     }
 
     public function test_non_requester_cannot_review_or_close_ticket(): void

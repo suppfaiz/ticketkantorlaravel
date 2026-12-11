@@ -6,6 +6,7 @@ use App\Models\ApprovalDelegation;
 use App\Models\Department;
 use App\Models\Ticket;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Mail;
@@ -103,7 +104,9 @@ class NotificationAndDelegationTest extends TestCase
             ->assertOk()
             ->assertSee('Pool Tiket Siap Dikerjakan')
             ->assertSee($ticket->ticket_number)
-            ->assertSee('Ambil Tiket')
+            ->assertSee('Lihat detail')
+            ->assertSee('href="'.route('tickets.show', $ticket).'"', false)
+            ->assertDontSee(route('tickets.self-assign', $ticket))
             ->assertDontSee('Perlu tindakan Anda')
             ->assertDontSee('Tiket Sedang Saya Tangani');
     }
@@ -162,6 +165,30 @@ class NotificationAndDelegationTest extends TestCase
             ->assertDontSee('2 notifikasi belum dibaca');
 
         $this->assertSame(1, $this->supervisor->unreadNotifications()->count());
+    }
+
+    public function test_older_notification_opens_its_ticket_from_another_app_address(): void
+    {
+        $older = $this->submitTicket();
+        $notification = $this->supervisor->unreadNotifications()->sole();
+        $notification->update([
+            'data' => [...$notification->data, 'url' => 'http://127.0.0.1:8001/tickets/'.$older->id],
+            'created_at' => now()->subHour(),
+        ]);
+        $this->submitTicket();
+        $this->submitTicket();
+
+        $this->actingAs($this->supervisor)->get(route('notifications.index'))
+            ->assertOk()
+            ->assertSee('3 notifikasi belum dibaca')
+            ->assertSee('action="'.route('notifications.read', $notification).'"', false);
+
+        $this->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('href="'.route('tickets.show', $older).'"', false);
+
+        $this->post(route('notifications.read', $notification))->assertRedirect(route('tickets.show', $older));
+        $this->assertNotNull($notification->fresh()->read_at);
     }
 
     public function test_user_cannot_open_another_users_notification(): void
@@ -351,6 +378,41 @@ class NotificationAndDelegationTest extends TestCase
         $notification = $this->delegate->unreadNotifications()->firstOrFail();
         $this->assertSame($ticket->id, $notification->data['ticket_id']);
         $this->assertNotNull($delegation->fresh()->notified_at);
+    }
+
+    public function test_delegation_history_and_activation_handle_missing_users(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN, 'is_active' => true]);
+        $delegation = ApprovalDelegation::create([
+            'delegator_id' => $this->supervisor->id,
+            'delegate_id' => $this->delegate->id,
+            'created_by' => $admin->id,
+            'scope' => ApprovalDelegation::SCOPE_SUPERVISOR,
+            'starts_at' => now()->subMinute(),
+            'ends_at' => now()->addDay(),
+            'reason' => 'Cuti tahunan',
+        ]);
+
+        // Simulate missing relations while keeping foreign keys enforced in the test database.
+        $scopes = User::getAllGlobalScopes();
+        User::addGlobalScope('hideDelegationUsers', fn (Builder $query) => $query->whereNotIn('users.id', [
+            $this->supervisor->id,
+            $this->delegate->id,
+        ]));
+
+        try {
+            $this->actingAs($admin)
+                ->get(route('admin.delegations.index'))
+                ->assertOk()
+                ->assertSee("Pejabat asal tidak tersedia (ID {$delegation->delegator_id})")
+                ->assertSee("Penerima tidak tersedia (ID {$delegation->delegate_id})")
+                ->assertSee($delegation->reason);
+
+            $this->assertSame(0, Artisan::call('delegations:activate'));
+            $this->assertNull($delegation->fresh()->notified_at);
+        } finally {
+            User::setAllGlobalScopes($scopes);
+        }
     }
 
     private function submitTicket(): Ticket

@@ -1,5 +1,7 @@
 # Kontrak API untuk Tim Penyedia Aplikasi Eksternal
 
+> **Referensi adapter lama.** Untuk keputusan terbaru—API login hanya memvalidasi pengguna, sedangkan aplikasi LOA memilih approver—gunakan [Handoff API Login dan LOA](HANDOFF_API_LOGIN_LOA.md). Contoh respons login RS256 dan pemilihan atasan lokal di bawah tidak sesuai dengan respons API aktual yang sudah diberikan.
+
 **Status:** draf handoff, versi 0.1. **Target:** API autentikasi pegawai dan API persetujuan LOA yang akan dipakai aplikasi NALA IT Helpdesk. Dokumen ini menjelaskan bentuk yang diharapkan adapter Helpdesk saat ini dan hal yang harus disepakati bersama. Contoh domain dan identitas di bawah hanya ilustrasi.
 
 > Mohon tim penyedia API meninjau kontrak ini, menandai bagian yang berbeda dari API yang sudah ada, lalu memberikan spesifikasi final dan akses sandbox. Jangan mengaktifkan `SSO_DRIVER=api` atau `LOA_DRIVER=api` sebelum butir pada bagian **Kesiapan integrasi** selesai.
@@ -24,6 +26,8 @@ Keputusan di aplikasi LOA -> webhook Helpdesk -> status tiket berubah
 ## 2. Kontrak autentikasi pegawai
 
 ### 2.1 Request login
+
+Endpoint login dapat diatur sebagai URL lengkap melalui `SSO_LOGIN_URL`. Jika tidak diisi, Helpdesk memakai `{SSO_API_URL}/auth/login`. Path akhir disesuaikan dengan API yang disediakan.
 
 ```http
 POST {SSO_API_URL}/auth/login

@@ -26,15 +26,23 @@ class EnterpriseLoaService implements LoaServiceInterface
      */
     public function dispatch(Ticket $ticket, string $approvalLevel, array $approverData): ExternalLoaTransaction
     {
-        $idempotencyKey = hash('sha256', "LOA_{$ticket->id}_{$approvalLevel}_{$ticket->ticket_number}");
+        $previous = ExternalLoaTransaction::where('ticket_id', $ticket->id)
+            ->where('approval_level', $approvalLevel)
+            ->latest('id')
+            ->first();
+        $attempt = ExternalLoaTransaction::where('ticket_id', $ticket->id)
+            ->where('approval_level', $approvalLevel)
+            ->count() + 1;
+        $idempotencyKey = $previous && $previous->decision === ExternalLoaTransaction::DECISION_WAITING
+            ? $previous->idempotency_key
+            : hash('sha256', "LOA_{$ticket->id}_{$approvalLevel}_{$ticket->ticket_number}_{$attempt}");
         $payload = [
             'ticket_id' => $ticket->id,
             'ticket_number' => $ticket->ticket_number,
             'title' => $ticket->title,
             'classification' => $ticket->classification,
             'approval_level' => $approvalLevel,
-            'approver' => $approverData,
-            'callback_url' => url('/api/v1/webhooks/loa-decision'),
+            'requester' => ['id_user' => $ticket->requester?->sso_id],
         ];
 
         $payloadHash = hash('sha256', json_encode($payload));
@@ -51,6 +59,18 @@ class EnterpriseLoaService implements LoaServiceInterface
             ]
         );
 
+        if (blank($payload['requester']['id_user'])) {
+            $transaction->update([
+                'sync_status' => ExternalLoaTransaction::SYNC_FAILED,
+                'last_error_message' => 'ID pengguna API pemohon belum tersedia.',
+            ]);
+
+            return $transaction;
+        }
+
+        $response = null;
+        $startedAt = microtime(true);
+        $endpoint = "{$this->apiUrl}/approvals";
         try {
             $response = Http::timeout(5)
                 ->withHeaders([
@@ -58,22 +78,43 @@ class EnterpriseLoaService implements LoaServiceInterface
                     'X-Api-Key' => $this->apiKey,
                     'Accept' => 'application/json',
                 ])
-                ->post("{$this->apiUrl}/approvals", $payload);
+                ->post($endpoint, $payload);
+            app(ExternalApiAuditService::class)->recordResponse(
+                'loa', 'dispatch', 'POST', $endpoint, $response, $startedAt,
+                $ticket->requester?->sso_id, $ticket->id,
+            );
 
             if ($response->successful() || $response->status() === 202) {
                 $data = $response->json();
+                $referenceId = is_array($data) ? ($data['reference_id'] ?? $data['loa_id'] ?? null) : null;
+                if (blank($referenceId)) {
+                    $transaction->update([
+                        'sync_status' => ExternalLoaTransaction::SYNC_FAILED,
+                        'last_error_message' => 'Respons LOA tidak memiliki reference_id.',
+                    ]);
+
+                    return $transaction;
+                }
+
                 $transaction->update([
-                    'external_reference_id' => $data['reference_id'] ?? $data['loa_id'] ?? null,
+                    'external_reference_id' => $referenceId,
                     'sync_status' => ExternalLoaTransaction::SYNC_SYNCED,
+                    'last_error_message' => null,
                     'response_payload' => $data,
                 ]);
             } else {
                 $transaction->update([
                     'sync_status' => ExternalLoaTransaction::SYNC_FAILED,
-                    'last_error_message' => "HTTP {$response->status()}: " . substr($response->body(), 0, 500),
+                    'last_error_message' => "API LOA mengembalikan HTTP {$response->status()} saat membuat approval.",
                 ]);
             }
         } catch (\Throwable $e) {
+            if ($response === null) {
+                app(ExternalApiAuditService::class)->recordConnectionError(
+                    'loa', 'dispatch', 'POST', $endpoint, $startedAt,
+                    $ticket->requester?->sso_id, $ticket->id,
+                );
+            }
             Log::error("LOA API dispatch failure for Ticket #{$ticket->id}: " . $e->getMessage());
             $transaction->update([
                 'sync_status' => ExternalLoaTransaction::SYNC_FAILED,
@@ -93,25 +134,65 @@ class EnterpriseLoaService implements LoaServiceInterface
             return ['status' => 'pending', 'decision' => 'waiting'];
         }
 
+        $response = null;
+        $startedAt = microtime(true);
+        $endpoint = "{$this->apiUrl}/approvals/{$transaction->external_reference_id}";
         try {
             $response = Http::timeout(5)
                 ->withHeaders(['X-Api-Key' => $this->apiKey])
-                ->get("{$this->apiUrl}/approvals/{$transaction->external_reference_id}");
+                ->get($endpoint);
+            app(ExternalApiAuditService::class)->recordResponse(
+                'loa', 'poll_status', 'GET', $endpoint, $response, $startedAt,
+                $transaction->ticket?->requester?->sso_id, $transaction->ticket_id,
+            );
 
             if ($response->successful()) {
                 $data = $response->json();
+                if (! is_array($data)
+                    || ($data['reference_id'] ?? $data['loa_id'] ?? null) !== $transaction->external_reference_id
+                    || (isset($data['approval_level']) && $data['approval_level'] !== $transaction->approval_level)) {
+                    $transaction->update(['last_error_message' => 'Respons status LOA tidak cocok dengan transaksi.']);
+
+                    return ['status' => 'sync_failed', 'decision' => $transaction->decision];
+                }
+
                 $decision = strtolower((string) ($data['decision'] ?? 'waiting'));
+                if (! in_array($decision, [
+                    ExternalLoaTransaction::DECISION_WAITING,
+                    ExternalLoaTransaction::DECISION_APPROVED,
+                    ExternalLoaTransaction::DECISION_REJECTED,
+                    ExternalLoaTransaction::DECISION_REVISION,
+                ], true)) {
+                    $transaction->update(['last_error_message' => 'Keputusan status LOA tidak dikenal.']);
+
+                    return ['status' => 'sync_failed', 'decision' => $transaction->decision];
+                }
 
                 $transaction->update([
-                    'decision' => $decision,
-                    'response_payload' => $data,
-                    'decided_at' => $decision !== 'waiting' ? now() : $transaction->decided_at,
+                    'last_error_message' => null,
+                    'response_payload' => array_merge(
+                        $transaction->response_payload ?? [],
+                        $data,
+                    ),
                 ]);
+
+                if ($decision !== ExternalLoaTransaction::DECISION_WAITING) {
+                    app(LoaDecisionProcessor::class)->apply($transaction, $decision, $data['notes'] ?? null);
+                }
 
                 return ['status' => 'synced', 'decision' => $decision, 'notes' => $data['notes'] ?? null];
             }
+
+            $transaction->update(['last_error_message' => "API LOA mengembalikan HTTP {$response->status()} saat membaca status."]);
         } catch (\Throwable $e) {
+            if ($response === null) {
+                app(ExternalApiAuditService::class)->recordConnectionError(
+                    'loa', 'poll_status', 'GET', $endpoint, $startedAt,
+                    $transaction->ticket?->requester?->sso_id, $transaction->ticket_id,
+                );
+            }
             Log::error("LOA API polling error: " . $e->getMessage());
+            $transaction->update(['last_error_message' => 'Tidak dapat membaca status dari API LOA.']);
         }
 
         return ['status' => 'sync_failed', 'decision' => $transaction->decision];
@@ -122,7 +203,11 @@ class EnterpriseLoaService implements LoaServiceInterface
      */
     public function processWebhook(array $payload, string $signature): array
     {
-        $computed = hash_hmac('sha256', json_encode($payload), $this->webhookSecret);
+        if ($this->webhookSecret === '') {
+            return ['valid' => false, 'error' => 'Webhook LOA tidak diaktifkan.'];
+        }
+
+        $computed = hash_hmac('sha256', request()->getContent(), $this->webhookSecret);
         if (! hash_equals($computed, $signature)) {
             return ['valid' => false, 'error' => 'Tanda tangan webhook tidak cocok.'];
         }
@@ -134,11 +219,28 @@ class EnterpriseLoaService implements LoaServiceInterface
             return ['valid' => false, 'error' => 'Transaksi LOA tidak ditemukan.'];
         }
 
+        if (isset($payload['external_reference_id']) && $payload['external_reference_id'] !== $transaction->external_reference_id) {
+            return ['valid' => false, 'error' => 'Reference ID LOA tidak sesuai.'];
+        }
+
+        if (isset($payload['approval_level']) && $payload['approval_level'] !== $transaction->approval_level) {
+            return ['valid' => false, 'error' => 'Tahap LOA tidak sesuai.'];
+        }
+
         $decision = strtolower((string) ($payload['decision'] ?? 'waiting'));
+        if (! in_array($decision, [
+            ExternalLoaTransaction::DECISION_WAITING,
+            ExternalLoaTransaction::DECISION_APPROVED,
+            ExternalLoaTransaction::DECISION_REJECTED,
+            ExternalLoaTransaction::DECISION_REVISION,
+        ], true)) {
+            return ['valid' => false, 'error' => 'Keputusan LOA tidak dikenal.'];
+        }
         $transaction->update([
-            'decision' => $decision,
-            'decided_at' => now(),
-            'response_payload' => $payload,
+            'response_payload' => array_merge(
+                $transaction->response_payload ?? [],
+                $payload,
+            ),
         ]);
 
         return ['valid' => true, 'decision' => $decision, 'transaction' => $transaction];

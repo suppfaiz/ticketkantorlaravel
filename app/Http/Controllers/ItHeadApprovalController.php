@@ -9,12 +9,15 @@ use App\Models\ExternalLoaTransaction;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Services\AuditTrailService;
+use App\Services\DivisionLoaApprover;
 use App\Services\Contracts\LoaServiceInterface;
 use App\Services\TicketNotificationService;
 use App\Services\TicketStateMachine;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class ItHeadApprovalController extends Controller
 {
@@ -34,6 +37,10 @@ class ItHeadApprovalController extends Controller
         $priority = $request->input('priority');
         $targetCompletionAt = $request->input('target_completion_at');
         $assignedToId = $request->input('assigned_to');
+
+        if ($classification === Ticket::CLASSIFICATION_MAJOR) {
+            app(DivisionLoaApprover::class)->requireExecutiveRole(ExternalLoaTransaction::LEVEL_KADIV_IT_OPS);
+        }
 
         $updates = ['classification' => $classification];
         if ($priority) {
@@ -116,10 +123,21 @@ class ItHeadApprovalController extends Controller
         $validated = $request->validate([
             'target_completion_at' => ['nullable', 'date'],
             'assigned_to' => ['nullable', 'integer', 'exists:users,id'],
-            'supervisor_id' => ['nullable', 'integer', 'exists:users,id'],
+            'supervisor_id' => ['nullable', 'integer', Rule::exists('users', 'id')
+                ->where('is_active', true)->whereIn('role', User::LOA_APPROVER_ROLES)],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
+        return DB::transaction(function () use ($request, $ticket, $validated) {
+            $current = Ticket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
+            $this->authorize('manageAssignmentAndTimeline', $current);
+
+            return $this->saveAssignmentAndTimeline($request, $current, $validated);
+        });
+    }
+
+    private function saveAssignmentAndTimeline(Request $request, Ticket $ticket, array $validated): RedirectResponse
+    {
         $changes = [];
         $updates = [];
         $newSupervisor = null;
@@ -177,6 +195,10 @@ class ItHeadApprovalController extends Controller
                 ->with('info', 'Tidak ada perubahan timeline atau teknisi yang disimpan.');
         }
 
+        if (array_key_exists('assigned_to', $updates)) {
+            $ticket->collaborators()->detach($oldAssignedId === null ? null : $updates['assigned_to']);
+        }
+
         // If ticket was waiting in Ready Pool and Kabag IT assigns a developer, transition to In Progress
         if ($newDev && $ticket->status === Ticket::STATUS_READY_FOR_WORK) {
             $updates['work_started_at'] = $ticket->work_started_at ?? now();
@@ -215,10 +237,12 @@ class ItHeadApprovalController extends Controller
             remarks: $remarkText ?: 'Pengaturan timeline/teknisi diperbarui oleh Kabag IT.'
         );
 
-        $ticket->load(['requester', 'supervisor', 'assignedTo']);
+        $ticket->load(['requester', 'supervisor', 'assignedTo', 'collaborators']);
         app(TicketNotificationService::class)->notifyUsers(
             ticket: $ticket,
-            recipients: [$ticket->requester, $ticket->assignedTo, $oldDeveloper, $newSupervisor, $newSupervisor ? $oldSupervisor : null],
+            recipients: $ticket->assignedTechnicians()->merge([
+                $ticket->requester, $oldDeveloper, $newSupervisor, $newSupervisor ? $oldSupervisor : null,
+            ]),
             event: 'assignment_updated',
             title: 'Penugasan atau target diperbarui',
             message: $remarkText ?: 'Pengaturan timeline atau teknisi diperbarui oleh Kepala Bagian IT.',

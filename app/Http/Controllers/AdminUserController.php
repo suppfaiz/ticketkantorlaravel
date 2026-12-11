@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Department;
+use App\Models\LoaAssignment;
 use App\Models\Ticket;
 use App\Models\TicketCategory;
 use App\Models\User;
@@ -18,7 +19,10 @@ class AdminUserController extends Controller
 {
     public const ALLOWED_ROLES = [
         User::ROLE_REQUESTER => 'Karyawan / Pemohon (Requester)',
+        User::ROLE_STAFF => 'Staf Kantor',
         User::ROLE_SUPERVISOR => 'Atasan Langsung (Supervisor)',
+        User::ROLE_KABAG_DIVISI => 'Kepala Bagian Divisi',
+        User::ROLE_KADIV_DIVISI => 'Kepala Divisi',
         User::ROLE_IT_HEAD => 'Kepala Bagian IT (IT Head)',
         User::ROLE_KADIV_IT => 'Kepala Divisi IT & Ops (Kadiv IT)',
         User::ROLE_DIREKSI => 'Dewan Direksi',
@@ -53,6 +57,7 @@ class AdminUserController extends Controller
             : collect();
         $supervisors = User::whereIn('role', [
             User::ROLE_SUPERVISOR,
+            User::ROLE_KABAG_DIVISI,
             User::ROLE_IT_HEAD,
             User::ROLE_KADIV_IT,
             User::ROLE_DIREKSI,
@@ -68,7 +73,8 @@ class AdminUserController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:6', 'max:100'],
+            'sso_id' => ['nullable', 'string', 'max:191', 'unique:users,sso_id'],
+            'password' => [config('services.sso.driver') === 'office' ? 'nullable' : 'required', 'string', 'min:6', 'max:100'],
             'role' => ['required', Rule::in(array_keys(self::ALLOWED_ROLES))],
             'department_id' => ['nullable', 'integer', 'exists:departments,id'],
             'supervisor_id' => [
@@ -76,7 +82,7 @@ class AdminUserController extends Controller
                 'integer',
                 Rule::exists('users', 'id')->where(fn ($query) => $query
                     ->where('is_active', true)
-                    ->whereIn('role', [User::ROLE_SUPERVISOR, User::ROLE_IT_HEAD, User::ROLE_KADIV_IT, User::ROLE_DIREKSI])),
+                    ->whereIn('role', User::LOA_APPROVER_ROLES)),
             ],
             'is_active' => ['nullable', 'boolean'],
         ]);
@@ -88,7 +94,8 @@ class AdminUserController extends Controller
         User::create([
             'name' => trim($validated['name']),
             'email' => strtolower(trim($validated['email'])),
-            'password' => Hash::make($validated['password']),
+            'sso_id' => $validated['sso_id'] ?? null,
+            'password' => filled($validated['password'] ?? null) ? Hash::make($validated['password']) : null,
             'role' => $validated['role'],
             'department_id' => $validated['department_id'] ?? null,
             'department' => $deptName,
@@ -106,6 +113,7 @@ class AdminUserController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+            'sso_id' => ['nullable', 'string', 'max:191', Rule::unique('users', 'sso_id')->ignore($user->id)],
             'reset_password' => ['sometimes', 'boolean'],
             'password' => ['nullable', 'required_if:reset_password,1', 'string', 'min:6', 'max:100'],
             'role' => ['required', Rule::in(array_keys(self::ALLOWED_ROLES))],
@@ -115,7 +123,7 @@ class AdminUserController extends Controller
                 'integer',
                 Rule::exists('users', 'id')->where(fn ($query) => $query
                     ->where('is_active', true)
-                    ->whereIn('role', [User::ROLE_SUPERVISOR, User::ROLE_IT_HEAD, User::ROLE_KADIV_IT, User::ROLE_DIREKSI])),
+                    ->whereIn('role', User::LOA_APPROVER_ROLES)),
             ],
             'is_active' => ['nullable', 'boolean'],
         ]);
@@ -150,6 +158,10 @@ class AdminUserController extends Controller
             'is_active' => $request->boolean('is_active', false),
         ];
 
+        if (array_key_exists('sso_id', $validated)) {
+            $payload['sso_id'] = $validated['sso_id'];
+        }
+
         if ($request->boolean('reset_password') && ! empty($validated['password'])) {
             $payload['password'] = Hash::make($validated['password']);
         }
@@ -183,7 +195,16 @@ class AdminUserController extends Controller
                 ->with('error', "Divisi '{$department->name}' tidak dapat dihapus karena masih memiliki anggota pengguna.");
         }
 
-        $department->delete();
+        if (LoaAssignment::configured()->where(fn ($query) => $query->where('department_id', $department->id)
+            ->orWhere('division_name', $department->name))->exists()) {
+            return redirect()->route('admin.users.index')
+                ->with('error', "Divisi '{$department->name}' tidak dapat dihapus karena dipakai assignment LOA.");
+        }
+
+        DB::transaction(function () use ($department) {
+            $department->loaAssignments()->whereNotIn('reviewer_mode', LoaAssignment::CONFIGURED_MODES)->delete();
+            $department->delete();
+        });
 
         return redirect()->route('admin.users.index')
             ->with('success', "Divisi '{$department->name}' berhasil dihapus.");
